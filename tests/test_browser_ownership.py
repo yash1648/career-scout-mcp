@@ -107,7 +107,7 @@ async def test_scrapling_does_not_report_success_for_challenge_or_unreadable_sea
 
 @pytest.mark.parametrize("cancel", [False, True])
 async def test_opencli_interrupted_command_terminates_and_reaps_owned_child(
-    monkeypatch, cancel
+    monkeypatch, tmp_path, cancel
 ):
     started = asyncio.Event()
 
@@ -115,12 +115,16 @@ async def test_opencli_interrupted_command_terminates_and_reaps_owned_child(
         started.set()
         await asyncio.Event().wait()
 
+    fake_opencli = tmp_path / "opencli"
+    fake_opencli.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+    fake_opencli.chmod(0o755)
+
     proc = SimpleNamespace(
         returncode=None, communicate=communicate, kill=Mock(), wait=AsyncMock()
     )
     monkeypatch.setattr(asyncio, "create_subprocess_exec", AsyncMock(return_value=proc))
     adapter = BrowserAdapter(
-        BrowserConfig(opencli_path="/fixture/opencli", page_load_timeout=0.05)
+        BrowserConfig(opencli_path=str(fake_opencli), page_load_timeout=0.05)
     )
     task = asyncio.create_task(adapter._opencli_open("https://fixture.invalid"))
     await asyncio.wait_for(started.wait(), timeout=1)
