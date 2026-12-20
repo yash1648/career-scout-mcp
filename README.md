@@ -75,7 +75,7 @@ async def main():
 asyncio.run(main())
 ```
 
-## MCP Tools (27)
+## MCP Tools (33)
 
 | Tool | Description |
 |------|-------------|
@@ -106,6 +106,12 @@ asyncio.run(main())
 | `find_similar_jobs` | Find open alternatives to a cached posting |
 | `get_semantic_status` | Inspect local backend availability and index coverage |
 | `build_semantic_index` | Build or refresh a bounded batch of local job vectors |
+| `manage_resume_versions` | Import, list, inspect, select, compare, correct or remove local resume versions |
+| `analyze_application_fit` | Map job requirements to resume evidence and explain readiness |
+| `diagnose_and_plan_resume` | Deterministic resume diagnostics plus a traceable tailoring plan |
+| `prepare_application_documents` | Evidence-based cover letter and optional safe application bundle |
+| `prepare_interview_kit` | Practice topics, questions, STAR template and gap prompts |
+| `summarize_application_outcomes` | Outcome analytics with explicit denominators and pending-state handling |
 
 ## MCP Resources & Prompts
 
@@ -118,6 +124,7 @@ asyncio.run(main())
   - `discover_and_shortlist` — end-to-end discovery, verification, and tailoring workflow
   - `application_followup_check` — tracked application follow-up and outcome analysis workflow
   - `skill_gap_review` — cached market skill-gap and salary-insights review workflow
+  - `application_writing_review` — evidence-grounding review of a resume or cover-letter draft
 
 ## Career Intelligence & Honest Reporting
 
@@ -129,6 +136,34 @@ asyncio.run(main())
 ## Optional semantic search
 
 Install `career-scout-mcp[semantic]`, run `career-scout-mcp semantic prepare`, and set `CAREER_SCOUT_SEMANTIC=1` before building the job index. The base installation and existing search behavior continue to work without model files or ML packages. See the [semantic guide](docs/semantic.md) for offline setup, migration, configuration, privacy and fallback behavior.
+
+## Application intelligence
+
+Import a resume, select a job, and get traceable preparation material:
+
+```bash
+career-scout-mcp resume import resume.md --activate
+career-scout-mcp resume list
+career-scout-mcp apply fit --job-file job.txt
+career-scout-mcp apply diagnose --job-url https://jobs.example/1
+career-scout-mcp apply tailor --job-file job.txt --output ./bundle
+career-scout-mcp apply bundle --job-file job.txt --output ./bundle
+career-scout-mcp apply interview --job-file job.txt
+career-scout-mcp apply outcomes --days 90
+```
+
+- Every extracted claim keeps a source reference and an explicit status.
+- Missing resume information is `unknown`, never `confirmed_missing`.
+- Readiness is a coverage indicator, not a hiring probability or an ATS score.
+- Cover letters, tailoring plans and interview kits are evidence-grounded; no
+  external LLM is called and no application is submitted.
+- PDF/DOCX import is optional and reuses the existing markitdown bridge.
+
+See the [application intelligence guide](docs/application-intelligence.md) and
+the [resume import and privacy page](docs/resume-import-privacy.md). Evaluation
+results are in
+[application evaluation](docs/benchmarks/v0.8.0-application-evaluation.md) and
+[benchmarks](docs/benchmarks/v0.8.0-benchmark.md).
 
 ## Configuration (Environment Variables)
 

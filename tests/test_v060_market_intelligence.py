@@ -76,7 +76,7 @@ def test_sqlite_v6_to_v7_migration_and_rollback(
 
     store = SqliteStore(db_path)
     try:
-        assert store.schema_version() == SQLITE_SCHEMA_VERSION == 9
+        assert store.schema_version() == SQLITE_SCHEMA_VERSION == 10
         assert "https://example.test/v6" in store.load_seen_urls()
     finally:
         store.close()
@@ -333,7 +333,7 @@ async def test_mcp_market_tools_and_cli_intelligence(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys
 ) -> None:
     tools = {t.name: t for t in await server.mcp.list_tools()}
-    assert len(tools) == 27
+    assert len(tools) == 33
     for ro in (
         "get_market_intelligence",
         "get_career_insights",

@@ -31,12 +31,74 @@ from career_scout.skills import (
 
 logger = logging.getLogger(__name__)
 
-SQLITE_SCHEMA_VERSION = 9
+SQLITE_SCHEMA_VERSION = 10
 
 _REPOST_INDEX_SQL = """
 CREATE INDEX IF NOT EXISTS idx_jobs_closed_identity
 ON jobs(source, lower(company), lower(title)) WHERE closed_at IS NOT NULL
 """
+
+# v10: additive application-intelligence tables. No existing table is altered.
+_APPLICATION_INTELLIGENCE_SCHEMA = (
+    """CREATE TABLE IF NOT EXISTS resume_documents (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        content_sha256 TEXT NOT NULL UNIQUE,
+        display_name TEXT NOT NULL,
+        format TEXT NOT NULL,
+        text TEXT NOT NULL,
+        text_sha256 TEXT NOT NULL,
+        text_chars INTEGER NOT NULL,
+        imported_at TEXT NOT NULL,
+        is_active INTEGER NOT NULL DEFAULT 0,
+        source_path TEXT,
+        warnings_json TEXT NOT NULL DEFAULT '[]',
+        metadata_json TEXT NOT NULL DEFAULT '{}'
+    )""",
+    (
+        "CREATE UNIQUE INDEX IF NOT EXISTS idx_resume_active "
+        "ON resume_documents(is_active) WHERE is_active = 1"
+    ),
+    "CREATE INDEX IF NOT EXISTS idx_resume_imported ON resume_documents(imported_at)",
+    """CREATE TABLE IF NOT EXISTS resume_evidence (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        document_id INTEGER NOT NULL
+            REFERENCES resume_documents(id) ON DELETE CASCADE,
+        evidence_id TEXT NOT NULL,
+        kind TEXT NOT NULL,
+        value TEXT NOT NULL,
+        status TEXT NOT NULL,
+        source_section TEXT NOT NULL,
+        source_line_start INTEGER NOT NULL DEFAULT 0,
+        source_line_end INTEGER NOT NULL DEFAULT 0,
+        excerpt TEXT NOT NULL DEFAULT '',
+        metadata_json TEXT NOT NULL DEFAULT '{}',
+        UNIQUE(document_id, evidence_id)
+    )""",
+    (
+        "CREATE INDEX IF NOT EXISTS idx_resume_evidence_doc "
+        "ON resume_evidence(document_id, kind)"
+    ),
+    """CREATE TABLE IF NOT EXISTS application_preparations (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        job_url TEXT NOT NULL,
+        document_id INTEGER
+            REFERENCES resume_documents(id) ON DELETE SET NULL,
+        kind TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        payload_json TEXT NOT NULL
+    )""",
+    (
+        "CREATE INDEX IF NOT EXISTS idx_app_prep_job "
+        "ON application_preparations(job_url, created_at)"
+    ),
+    """CREATE TABLE IF NOT EXISTS resume_events (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        document_id INTEGER,
+        action TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        detail_json TEXT NOT NULL DEFAULT '{}'
+    )""",
+)
 
 _SEMANTIC_SCHEMA = (
     """CREATE TABLE IF NOT EXISTS job_embeddings (
@@ -422,6 +484,7 @@ class SqliteStore:
                 try:
                     self._conn.executescript("BEGIN IMMEDIATE; " + _SCHEMA_SQL)
                     self._migrate_v8_to_v9_locked()
+                    self._migrate_v9_to_v10_locked()
                     self._conn.execute(f"PRAGMA user_version = {SQLITE_SCHEMA_VERSION}")
                     self._conn.execute("COMMIT")
                 except Exception:
@@ -448,6 +511,8 @@ class SqliteStore:
                         self._migrate_v7_to_v8_locked()
                     if version < 9:
                         self._migrate_v8_to_v9_locked()
+                    if version < 10:
+                        self._migrate_v9_to_v10_locked()
                     self._conn.execute(f"PRAGMA user_version = {SQLITE_SCHEMA_VERSION}")
                     self._conn.execute("COMMIT")
                 except Exception:
@@ -460,6 +525,10 @@ class SqliteStore:
 
     def _migrate_v8_to_v9_locked(self) -> None:
         for statement in _SEMANTIC_SCHEMA:
+            self._conn.execute(statement)
+
+    def _migrate_v9_to_v10_locked(self) -> None:
+        for statement in _APPLICATION_INTELLIGENCE_SCHEMA:
             self._conn.execute(statement)
 
     def _migrate_v3_to_v4_locked(self) -> None:
@@ -1580,6 +1649,390 @@ class SqliteStore:
                 self._conn.execute("ROLLBACK")
                 raise
         return inserted
+
+    # ----------------------------------------------------------------------------------
+    # Application intelligence (SQLite v10)
+    # ----------------------------------------------------------------------------------
+
+    @staticmethod
+    def _resume_row(row: sqlite3.Row, *, include_text: bool) -> dict[str, Any]:
+        data: dict[str, Any] = {
+            "id": row["id"],
+            "content_sha256": row["content_sha256"],
+            "display_name": row["display_name"],
+            "format": row["format"],
+            "text_sha256": row["text_sha256"],
+            "text_chars": row["text_chars"],
+            "imported_at": row["imported_at"],
+            "is_active": bool(row["is_active"]),
+            "warnings": json.loads(row["warnings_json"] or "[]"),
+            "metadata": json.loads(row["metadata_json"] or "{}"),
+        }
+        if include_text:
+            data["text"] = row["text"]
+        return data
+
+    def save_resume_document(
+        self,
+        *,
+        content_sha256: str,
+        display_name: str,
+        document_format: str,
+        text: str,
+        text_sha256: str,
+        text_chars: int,
+        warnings: list[str],
+        metadata: dict[str, Any],
+        evidence: list[dict[str, Any]],
+        source_path: str | None = None,
+        activate: bool = False,
+        imported_at: datetime | None = None,
+    ) -> tuple[dict[str, Any], bool]:
+        """Insert a resume version and its evidence atomically.
+
+        Returns ``(document, created)``. A duplicate content digest returns the
+        existing document with ``created=False`` and never overwrites it.
+        """
+        stamp = to_utc(imported_at or now_utc()).isoformat()
+        with self._lock:
+            self._conn.execute("BEGIN")
+            try:
+                existing = self._conn.execute(
+                    "SELECT * FROM resume_documents WHERE content_sha256 = ?",
+                    (content_sha256,),
+                ).fetchone()
+                if existing is not None:
+                    self._conn.execute("ROLLBACK")
+                    return self._resume_row(existing, include_text=False), False
+                if activate:
+                    self._conn.execute(
+                        "UPDATE resume_documents SET is_active = 0 WHERE is_active = 1"
+                    )
+                cursor = self._conn.execute(
+                    """
+                    INSERT INTO resume_documents(
+                        content_sha256, display_name, format, text, text_sha256,
+                        text_chars, imported_at, is_active, source_path,
+                        warnings_json, metadata_json
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    """,
+                    (
+                        content_sha256,
+                        display_name,
+                        document_format,
+                        text,
+                        text_sha256,
+                        text_chars,
+                        stamp,
+                        1 if activate else 0,
+                        source_path,
+                        json.dumps(warnings),
+                        json.dumps(metadata),
+                    ),
+                )
+                document_id = int(cursor.lastrowid or 0)
+                for item in evidence:
+                    source = item.get("source") or {}
+                    self._conn.execute(
+                        """
+                        INSERT OR IGNORE INTO resume_evidence(
+                            document_id, evidence_id, kind, value, status,
+                            source_section, source_line_start, source_line_end,
+                            excerpt, metadata_json
+                        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                        """,
+                        (
+                            document_id,
+                            str(item.get("evidence_id", "")),
+                            str(item.get("kind", "unknown")),
+                            str(item.get("value", "")),
+                            str(item.get("status", "unknown")),
+                            str(source.get("section", "")),
+                            int(source.get("line_start", 0) or 0),
+                            int(source.get("line_end", 0) or 0),
+                            str(item.get("excerpt", "")),
+                            json.dumps(item.get("metadata") or {}),
+                        ),
+                    )
+                self._conn.execute(
+                    "INSERT INTO resume_events(document_id, action, created_at, detail_json) "
+                    "VALUES (?, 'imported', ?, ?)",
+                    (
+                        document_id,
+                        stamp,
+                        json.dumps(
+                            {"content_sha256": content_sha256, "activate": activate}
+                        ),
+                    ),
+                )
+                self._conn.execute("COMMIT")
+            except Exception:
+                self._conn.execute("ROLLBACK")
+                raise
+            _restrict_permissions(self.db_path)
+            row = self._conn.execute(
+                "SELECT * FROM resume_documents WHERE id = ?", (document_id,)
+            ).fetchone()
+        return self._resume_row(row, include_text=False), True
+
+    def list_resume_documents(self) -> list[dict[str, Any]]:
+        with self._lock:
+            rows = self._conn.execute(
+                """
+                SELECT d.*, (
+                    SELECT COUNT(*) FROM resume_evidence e
+                    WHERE e.document_id = d.id
+                ) AS evidence_count
+                FROM resume_documents d
+                ORDER BY d.is_active DESC, d.imported_at DESC, d.id DESC
+                """
+            ).fetchall()
+        out: list[dict[str, Any]] = []
+        for row in rows:
+            out.append(
+                {
+                    "id": row["id"],
+                    "content_sha256": row["content_sha256"],
+                    "display_name": row["display_name"],
+                    "format": row["format"],
+                    "text_sha256": row["text_sha256"],
+                    "text_chars": row["text_chars"],
+                    "imported_at": row["imported_at"],
+                    "is_active": bool(row["is_active"]),
+                    "evidence_count": row["evidence_count"],
+                }
+            )
+        return out
+
+    def get_resume_document(
+        self, document_id: int, *, include_text: bool = True
+    ) -> dict[str, Any] | None:
+        with self._lock:
+            row = self._conn.execute(
+                "SELECT * FROM resume_documents WHERE id = ?", (document_id,)
+            ).fetchone()
+        return self._resume_row(row, include_text=include_text) if row else None
+
+    def get_active_resume_document(
+        self, *, include_text: bool = True
+    ) -> dict[str, Any] | None:
+        with self._lock:
+            row = self._conn.execute(
+                "SELECT * FROM resume_documents WHERE is_active = 1 LIMIT 1"
+            ).fetchone()
+        return self._resume_row(row, include_text=include_text) if row else None
+
+    def find_resume_by_digest(self, content_sha256: str) -> dict[str, Any] | None:
+        with self._lock:
+            row = self._conn.execute(
+                "SELECT * FROM resume_documents WHERE content_sha256 = ?",
+                (content_sha256,),
+            ).fetchone()
+        return self._resume_row(row, include_text=False) if row else None
+
+    def set_active_resume_document(self, document_id: int) -> bool:
+        with self._lock:
+            self._conn.execute("BEGIN")
+            try:
+                exists = self._conn.execute(
+                    "SELECT 1 FROM resume_documents WHERE id = ?", (document_id,)
+                ).fetchone()
+                if exists is None:
+                    self._conn.execute("ROLLBACK")
+                    return False
+                self._conn.execute(
+                    "UPDATE resume_documents SET is_active = 0 WHERE is_active = 1"
+                )
+                self._conn.execute(
+                    "UPDATE resume_documents SET is_active = 1 WHERE id = ?",
+                    (document_id,),
+                )
+                self._conn.execute("COMMIT")
+            except Exception:
+                self._conn.execute("ROLLBACK")
+                raise
+        return True
+
+    def list_resume_evidence(
+        self, document_id: int, *, kind: str | None = None
+    ) -> list[dict[str, Any]]:
+        query = "SELECT * FROM resume_evidence WHERE document_id = ?"
+        params: list[Any] = [document_id]
+        if kind:
+            query += " AND kind = ?"
+            params.append(kind)
+        query += " ORDER BY id ASC"
+        with self._lock:
+            rows = self._conn.execute(query, params).fetchall()
+        return [
+            {
+                "row_id": row["id"],
+                "document_id": row["document_id"],
+                "evidence_id": row["evidence_id"],
+                "kind": row["kind"],
+                "value": row["value"],
+                "status": row["status"],
+                "source": {
+                    "section": row["source_section"],
+                    "line_start": row["source_line_start"],
+                    "line_end": row["source_line_end"],
+                },
+                "excerpt": row["excerpt"],
+                "metadata": json.loads(row["metadata_json"] or "{}"),
+            }
+            for row in rows
+        ]
+
+    def update_resume_evidence(
+        self,
+        document_id: int,
+        evidence_id: str,
+        *,
+        status: str | None = None,
+        value: str | None = None,
+    ) -> dict[str, Any] | None:
+        assignments: list[str] = []
+        params: list[Any] = []
+        if status is not None:
+            assignments.append("status = ?")
+            params.append(status)
+        if value is not None:
+            assignments.append("value = ?")
+            params.append(value)
+        if not assignments:
+            return None
+        params.extend([document_id, evidence_id])
+        with self._lock:
+            cursor = self._conn.execute(
+                f"UPDATE resume_evidence SET {', '.join(assignments)} "
+                "WHERE document_id = ? AND evidence_id = ?",
+                params,
+            )
+            if cursor.rowcount == 0:
+                return None
+            row = self._conn.execute(
+                "SELECT * FROM resume_evidence WHERE document_id = ? AND evidence_id = ?",
+                (document_id, evidence_id),
+            ).fetchone()
+        return {
+            "evidence_id": row["evidence_id"],
+            "kind": row["kind"],
+            "value": row["value"],
+            "status": row["status"],
+        }
+
+    def delete_resume_document(self, document_id: int) -> bool:
+        """Delete a resume version and its evidence; preparation history is kept."""
+        with self._lock:
+            self._conn.execute("BEGIN")
+            try:
+                row = self._conn.execute(
+                    "SELECT content_sha256 FROM resume_documents WHERE id = ?",
+                    (document_id,),
+                ).fetchone()
+                if row is None:
+                    self._conn.execute("ROLLBACK")
+                    return False
+                self._conn.execute(
+                    "DELETE FROM resume_documents WHERE id = ?", (document_id,)
+                )
+                self._conn.execute(
+                    "INSERT INTO resume_events(document_id, action, created_at, detail_json) "
+                    "VALUES (?, 'deleted', ?, ?)",
+                    (
+                        document_id,
+                        now_utc().isoformat(),
+                        json.dumps({"content_sha256": row["content_sha256"]}),
+                    ),
+                )
+                self._conn.execute("COMMIT")
+            except Exception:
+                self._conn.execute("ROLLBACK")
+                raise
+            _restrict_permissions(self.db_path)
+        return True
+
+    def save_application_preparation(
+        self,
+        *,
+        job_url: str,
+        document_id: int | None,
+        kind: str,
+        payload: dict[str, Any],
+        created_at: datetime | None = None,
+    ) -> int:
+        with self._lock:
+            cursor = self._conn.execute(
+                "INSERT INTO application_preparations("
+                "job_url, document_id, kind, created_at, payload_json"
+                ") VALUES (?, ?, ?, ?, ?)",
+                (
+                    job_url,
+                    document_id,
+                    kind,
+                    to_utc(created_at or now_utc()).isoformat(),
+                    json.dumps(payload, default=str),
+                ),
+            )
+            _restrict_permissions(self.db_path)
+        return int(cursor.lastrowid or 0)
+
+    def list_application_preparations(
+        self,
+        *,
+        job_url: str | None = None,
+        kind: str | None = None,
+        limit: int = 50,
+    ) -> list[dict[str, Any]]:
+        query = "SELECT * FROM application_preparations WHERE 1 = 1"
+        params: list[Any] = []
+        if job_url:
+            query += " AND job_url = ?"
+            params.append(job_url)
+        if kind:
+            query += " AND kind = ?"
+            params.append(kind)
+        query += " ORDER BY id DESC LIMIT ?"
+        params.append(max(1, min(limit, 500)))
+        with self._lock:
+            rows = self._conn.execute(query, params).fetchall()
+        return [
+            {
+                "id": row["id"],
+                "job_url": row["job_url"],
+                "document_id": row["document_id"],
+                "kind": row["kind"],
+                "created_at": row["created_at"],
+                "payload": json.loads(row["payload_json"] or "{}"),
+            }
+            for row in rows
+        ]
+
+    def delete_application_preparation(self, preparation_id: int) -> bool:
+        """Remove one retained preparation record independently of resume history."""
+        with self._lock:
+            cursor = self._conn.execute(
+                "DELETE FROM application_preparations WHERE id = ?",
+                (preparation_id,),
+            )
+        return cursor.rowcount > 0
+
+    def list_resume_events(self, *, limit: int = 50) -> list[dict[str, Any]]:
+        with self._lock:
+            rows = self._conn.execute(
+                "SELECT * FROM resume_events ORDER BY id DESC LIMIT ?",
+                (max(1, min(limit, 500)),),
+            ).fetchall()
+        return [
+            {
+                "id": row["id"],
+                "document_id": row["document_id"],
+                "action": row["action"],
+                "created_at": row["created_at"],
+                "detail": json.loads(row["detail_json"] or "{}"),
+            }
+            for row in rows
+        ]
 
     def save_job(self, key: str, job: JobPosting, *, cached_at: datetime) -> Path:
         with self._lock:

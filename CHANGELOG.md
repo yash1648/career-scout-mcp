@@ -4,6 +4,25 @@ All notable changes to `career-scout-mcp` are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.8.0] - 2026-12-20
+
+### Added
+- **Resume ingestion and evidence (`appintel/`)**: bounded local ingestion of plain text, Markdown and structured JSON, with optional PDF/DOCX through the existing markitdown bridge. Every extracted skill, role, education entry, certification, project, achievement and metric keeps a source reference and an explicit status (explicit, user-confirmed, inferred, ambiguous, unknown). Contact details are flagged but redacted before storage.
+- **Resume version management**: import, list, inspect, select, compare, confirm/correct evidence and remove versions, with content-digest duplicate detection and no silent overwrite.
+- **SQLite v10**: three additive tables (`resume_documents`, `resume_evidence`, `application_preparations`) plus an audit table (`resume_events`). Existing candidate and application data is untouched; migration and rollback are transactional.
+- **Requirement analysis and evidence matching**: mandatory/preferred separation, alternative groups ("Python or Java"), explicit experience minimums, education, location, employment type, seniority and work authorization. Statuses are `matched`, `partially_matched`, `confirmed_missing`, `unknown` and `explicitly_incompatible`; a missing resume mention is never confirmed absence.
+- **Application readiness**: explainable components with numerator, denominator, assumptions and missing-data handling. It is explicitly not a hiring probability or ATS score.
+- **Resume diagnostics**: deterministic document observations separated from general recommendations, with no vendor-specific ATS claims.
+- **Tailoring plans, cover letters, interview kits and bundles**: every proposed statement cites evidence; placeholders replace unknown motivation; bundles are exported as Markdown/JSON/CSV/ZIP with atomic private writes, traversal and symlink protection and CSV formula escaping.
+- **Application outcome intelligence**: explicit denominators for response, interview and offer conversion, time to first response, stage durations, resume-version comparisons, small-sample warnings and no causal claims. Pending applications are never treated as rejections.
+- **Optional semantic matching**: reuses the existing local BGE backend only when explicitly enabled. Hints never establish a qualification and never override hard eligibility.
+- **MCP and CLI**: six additive MCP tools (`manage_resume_versions`, `analyze_application_fit`, `diagnose_and_plan_resume`, `prepare_application_documents`, `prepare_interview_kit`, `summarize_application_outcomes`; 33 total, all 27 v0.7.0 tools preserved) and `resume`/`apply` CLI command groups.
+- **Evaluation and benchmarks**: 22 synthetic candidate-job cases, outcome arithmetic ground truth, and latency/memory reports in `docs/benchmarks/v0.8.0-application-evaluation.md` and `docs/benchmarks/v0.8.0-benchmark.md`.
+
+### Security
+- File size, page count, archive entry count, decompressed size, compression ratio, text length and line count are bounded. Macros, embedded objects, links and external references are never executed. Job descriptions and resumes are treated as untrusted data, not instructions.
+- No new mandatory dependency, paid API, external LLM service or network inference was added.
+
 ## [0.7.0] - 2026-12-20
 
 - Added optional CPU ONNX semantic retrieval, an explicit model preparation command, and a resumable SQLite v9 job embedding index.

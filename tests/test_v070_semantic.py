@@ -150,7 +150,7 @@ def test_v8_migration_and_rollback(corpus, monkeypatch):
         ).fetchone()
     updated = SqliteStore(db)
     try:
-        assert updated.schema_version() == 9
+        assert updated.schema_version() == 10
         assert updated.load_job("a")
         assert updated.search_jobs_fts("python")
     finally:

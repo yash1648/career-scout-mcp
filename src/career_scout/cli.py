@@ -122,6 +122,67 @@ def build_parser() -> argparse.ArgumentParser:
             "--employment-type",
             choices=["internship", "full-time", "part-time", "contract"],
         )
+
+    # resume versions and evidence
+    resume = sub.add_parser("resume", help="Manage local resume versions and evidence")
+    resume_sub = resume.add_subparsers(dest="resume_cmd", required=True)
+    r_import = resume_sub.add_parser("import", help="Import a resume document")
+    r_import.add_argument("path")
+    r_import.add_argument("--name", default=None)
+    r_import.add_argument("--activate", action="store_true")
+    r_import.add_argument("--replace", action="store_true")
+    resume_sub.add_parser("list", help="List resume versions")
+    r_inspect = resume_sub.add_parser("inspect", help="Inspect extracted evidence")
+    r_inspect.add_argument("--id", type=int, default=None)
+    r_inspect.add_argument("--kind", default=None)
+    r_select = resume_sub.add_parser("select", help="Select the active version")
+    r_select.add_argument("id", type=int)
+    r_compare = resume_sub.add_parser("compare", help="Compare two versions")
+    r_compare.add_argument("first", type=int)
+    r_compare.add_argument("second", type=int)
+    r_remove = resume_sub.add_parser("remove", help="Remove a version and its evidence")
+    r_remove.add_argument("id", type=int)
+    r_remove.add_argument("--yes", action="store_true")
+    r_confirm = resume_sub.add_parser("confirm", help="Confirm evidence as correct")
+    r_confirm.add_argument("--id", type=int, default=None)
+    r_confirm.add_argument("evidence_ids", nargs="+")
+    r_correct = resume_sub.add_parser("correct", help="Correct one evidence value")
+    r_correct.add_argument("evidence_id")
+    r_correct.add_argument("--value", required=True)
+    r_correct.add_argument("--id", type=int, default=None)
+    resume_sub.add_parser("preparations", help="List retained preparation history")
+    r_rmprep = resume_sub.add_parser(
+        "remove-preparation", help="Remove one preparation record"
+    )
+    r_rmprep.add_argument("id", type=int)
+    r_rmprep.add_argument("--yes", action="store_true")
+
+    # application intelligence
+    apply_p = sub.add_parser(
+        "apply", help="Application fit, diagnostics, tailoring and preparation"
+    )
+    apply_sub = apply_p.add_subparsers(dest="apply_cmd", required=True)
+    for cname in (
+        "fit",
+        "diagnose",
+        "tailor",
+        "cover-letter",
+        "interview",
+        "bundle",
+    ):
+        command = apply_sub.add_parser(cname)
+        command.add_argument("--job-url", default=None)
+        command.add_argument("--job-file", default=None)
+        command.add_argument("--resume-id", type=int, default=None)
+        command.add_argument("--semantic", action="store_true")
+        if cname in ("cover-letter", "bundle"):
+            command.add_argument("--motivation", default=None)
+            command.add_argument("--name", default=None)
+        if cname in ("tailor", "cover-letter", "bundle"):
+            command.add_argument("--output", default=None, required=(cname == "bundle"))
+            command.add_argument("--overwrite", action="store_true")
+    outcomes = apply_sub.add_parser("outcomes")
+    outcomes.add_argument("--days", type=int, default=None)
     return parser
 
 
@@ -136,6 +197,16 @@ def main(argv: list[str] | None = None) -> int:
         result = _semantic_cli(args)
         print(json.dumps(result, indent=2))
         return 0 if result["success"] else 1
+
+    if args.command == "resume":
+        result = _resume_cli(args)
+        print(json.dumps(result, indent=2, default=str))
+        return 0 if result.get("success") else 1
+
+    if args.command == "apply":
+        result = _apply_cli(args)
+        print(json.dumps(result, indent=2, default=str))
+        return 0 if result.get("success") else 1
 
     store = _get_store()
     result: Any = {}
@@ -239,6 +310,94 @@ def main(argv: list[str] | None = None) -> int:
 
     print(json.dumps(result, indent=2, default=str))
     return 0
+
+
+def _job_inputs(args: argparse.Namespace) -> dict[str, Any]:
+    from pathlib import Path
+
+    if getattr(args, "job_file", None):
+        path = Path(args.job_file).expanduser()
+        try:
+            text = path.read_text(encoding="utf-8", errors="replace")[:50_000]
+        except OSError as exc:
+            return {"job_description": None, "_error": f"{type(exc).__name__}: {exc}"}
+        return {"job_description": text}
+    if getattr(args, "job_url", None):
+        return {"job_url": args.job_url}
+    return {}
+
+
+def _resume_cli(args: argparse.Namespace) -> dict[str, Any]:
+    from career_scout.appintel import service
+    from career_scout.appintel.service import AppIntelError
+
+    try:
+        if args.resume_cmd == "import":
+            return service.import_resume(
+                args.path,
+                display_name=args.name,
+                activate=args.activate,
+                replace=args.replace,
+            )
+        if args.resume_cmd == "list":
+            return service.list_resumes()
+        if args.resume_cmd == "inspect":
+            return service.inspect_resume(args.id, kind=args.kind)
+        if args.resume_cmd == "select":
+            return service.select_resume(args.id)
+        if args.resume_cmd == "compare":
+            return service.compare_resumes(args.first, args.second)
+        if args.resume_cmd == "remove":
+            return service.remove_resume(args.id, confirm=args.yes)
+        if args.resume_cmd == "confirm":
+            return service.confirm_evidence(args.evidence_ids, resume_id=args.id)
+        if args.resume_cmd == "preparations":
+            return service.list_preparations()
+        if args.resume_cmd == "remove-preparation":
+            return service.remove_preparation(args.id, confirm=args.yes)
+        return service.correct_evidence(args.evidence_id, args.value, resume_id=args.id)
+    except AppIntelError as exc:
+        return {"success": False, "error": exc.to_dict()}
+
+
+def _apply_cli(args: argparse.Namespace) -> dict[str, Any]:
+    from career_scout.appintel import service
+    from career_scout.appintel.service import AppIntelError
+
+    inputs = _job_inputs(args)
+    error = inputs.pop("_error", None)
+    if error:
+        return {"success": False, "error": {"code": "READ_ERROR", "message": error}}
+    common: dict[str, Any] = {
+        "resume_id": getattr(args, "resume_id", None),
+        "include_semantic": getattr(args, "semantic", False),
+        **inputs,
+    }
+    try:
+        if args.apply_cmd == "fit":
+            return service.analyze_fit(**common)
+        if args.apply_cmd == "diagnose":
+            return service.diagnose_and_plan(**common)
+        if args.apply_cmd == "interview":
+            return service.prepare_interview(**common)
+        if args.apply_cmd == "outcomes":
+            return service.analyze_outcomes(period_days=args.days)
+        if args.apply_cmd == "tailor" and not args.output:
+            return service.diagnose_and_plan(**common)
+        if args.apply_cmd in ("tailor", "cover-letter", "bundle"):
+            return service.prepare_documents(
+                **common,
+                motivation=getattr(args, "motivation", None),
+                candidate_name=getattr(args, "name", None),
+                output_dir=args.output,
+                overwrite=args.overwrite,
+            )
+        return {
+            "success": False,
+            "error": {"code": "UNKNOWN", "message": "No command."},
+        }
+    except AppIntelError as exc:
+        return {"success": False, "error": exc.to_dict()}
 
 
 def _semantic_cli(args: argparse.Namespace) -> dict:

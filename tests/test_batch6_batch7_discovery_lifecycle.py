@@ -43,7 +43,7 @@ def test_sqlite_v3_to_v4_migration_and_lifecycle_tracking(tmp_path: Path) -> Non
     _create_v3_db(db_path)
 
     store = SqliteStore(db_path)
-    assert store.schema_version() == SQLITE_SCHEMA_VERSION == 9
+    assert store.schema_version() == SQLITE_SCHEMA_VERSION == 10
     # Existing v3 job & seen_urls preserved
     assert store.load_job("k1") is not None
     assert "https://example.com/j1" in store.load_seen_urls()

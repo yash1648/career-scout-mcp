@@ -250,7 +250,7 @@ async def test_seen_urls_write_does_not_follow_symlink(monkeypatch, tmp_path):
 
 async def test_tool_annotations_match_write_behavior():
     tools = {tool.name: tool for tool in await server.mcp.list_tools()}
-    assert len(tools) == 27
+    assert len(tools) == 33
     for name in (
         "parse_resume_tool",
         "search_jobs",
@@ -260,3 +260,12 @@ async def test_tool_annotations_match_write_behavior():
         assert tools[name].annotations.read_only_hint is False, name
     assert tools["rank_jobs_tool"].annotations.read_only_hint is True
     assert tools["track_application"].annotations.read_only_hint is False
+    for read_only in (
+        "analyze_application_fit",
+        "diagnose_and_plan_resume",
+        "prepare_interview_kit",
+        "summarize_application_outcomes",
+    ):
+        assert tools[read_only].annotations.read_only_hint is True, read_only
+    for mutating in ("manage_resume_versions", "prepare_application_documents"):
+        assert tools[mutating].annotations.read_only_hint is False, mutating

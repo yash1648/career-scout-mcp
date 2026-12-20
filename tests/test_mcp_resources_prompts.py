@@ -89,11 +89,13 @@ async def test_mcp_resources_and_templates_through_lifespan(
 @pytest.mark.asyncio
 async def test_mcp_prompts_and_tools_unchanged() -> None:
     prompts = await server.mcp.list_prompts()
-    assert {p.name for p in prompts} == {
+    prompt_names = {p.name for p in prompts}
+    assert {
         "discover_and_shortlist",
         "application_followup_check",
         "skill_gap_review",
-    }
+    } <= prompt_names
+    assert "application_writing_review" in prompt_names
     p1 = await asyncio.wait_for(
         server.mcp.get_prompt(
             "discover_and_shortlist",
@@ -108,6 +110,6 @@ async def test_mcp_prompts_and_tools_unchanged() -> None:
     assert "get_follow_ups" in p2.messages[0].content.text
 
     tools = await server.mcp.list_tools()
-    assert len(tools) == 27
+    assert len(tools) == 33
     for t in tools:
         assert "ctx" not in ((t.input_schema or {}).get("properties") or {})

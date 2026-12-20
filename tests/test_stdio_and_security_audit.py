@@ -51,7 +51,7 @@ async def test_real_stdio_mcp_lifecycle_and_roundtrip(tmp_path: Path) -> None:
         assert init_res.server_info.name == "career-scout"
 
         tools_res = await session.list_tools()
-        assert len(tools_res.tools) == 27
+        assert len(tools_res.tools) == 33
         for t in tools_res.tools:
             props = (t.input_schema or {}).get("properties", {})
             assert "ctx" not in props
@@ -60,7 +60,12 @@ async def test_real_stdio_mcp_lifecycle_and_roundtrip(tmp_path: Path) -> None:
         res_list = await session.list_resources()
         assert len(res_list.resources) == 3
         prompts_res = await session.list_prompts()
-        assert len(prompts_res.prompts) == 3
+        assert len(prompts_res.prompts) == 4
+        assert {
+            "discover_and_shortlist",
+            "application_followup_check",
+            "skill_gap_review",
+        } <= {p.name for p in prompts_res.prompts}
 
         # Safe offline round-trip
         parsed = await session.call_tool(
