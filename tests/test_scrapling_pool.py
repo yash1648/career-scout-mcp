@@ -113,6 +113,7 @@ def make_pool(
 async def test_http_error_keeps_healthy_worker_and_close_is_idempotent(
     fake_worker: Path,
 ) -> None:
+    pytest.importorskip("scrapling")
     pool = make_pool(fake_worker)
     try:
         p1 = await pool.fetch(f"{URL}/blocked")

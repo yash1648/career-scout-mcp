@@ -81,6 +81,7 @@ async def test_standalone_scrapling_adapter_closes_only_its_own_pool(monkeypatch
 async def test_scrapling_does_not_report_success_for_challenge_or_unreadable_search(
     monkeypatch,
 ):
+    pytest.importorskip("scrapling")
     from career_scout.adapters.base import PortalFetchError
 
     blocked = SimpleNamespace(status=200, get_all_text=lambda: "Just a moment...")

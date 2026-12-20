@@ -357,6 +357,7 @@ async def test_scrapling_fetch_keeps_status_at_adapter_boundary(
     status: str,
     code: int | None,
 ) -> None:
+    pytest.importorskip("scrapling")
     adapter = ScraplingAdapter()
     monkeypatch.setattr(adapter, "homepage", "https://example.test")
     fetch = AsyncMock()
