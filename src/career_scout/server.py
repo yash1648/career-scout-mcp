@@ -1946,6 +1946,43 @@ def _escape_md_cell(value: str) -> str:
     return " ".join(value.replace("|", "\\|").splitlines())
 
 
+def _resolve_safe_output_dir(
+    output_dir: str | None,
+    *,
+    cache_root: Path,
+    env_vars: tuple[str, ...],
+    default_subdir: str,
+    label: str,
+) -> tuple[Path | None, str | None]:
+    """Validate and resolve an export/bundle directory inside the configured root."""
+    root_env = next(
+        (os.environ.get(var) for var in env_vars if os.environ.get(var)), None
+    )
+    try:
+        allowed_root_raw = Path(root_env).expanduser() if root_env else cache_root
+        if allowed_root_raw.is_symlink():
+            return None, f"Configured {label} root must not be a symlink."
+        allowed_root = allowed_root_raw.resolve()
+        allowed_root.mkdir(parents=True, exist_ok=True, mode=0o700)
+
+        if output_dir:
+            requested = Path(output_dir).expanduser()
+            if requested.is_symlink():
+                return None, "output_dir must not be a symlink."
+            out_base = requested.resolve()
+            if not out_base.is_relative_to(allowed_root):
+                return (
+                    None,
+                    f"output_dir must stay within allowed {label} root ({allowed_root}).",
+                )
+        else:
+            out_base = allowed_root if root_env else (allowed_root / default_subdir)
+        out_base.mkdir(parents=True, exist_ok=True, mode=0o700)
+        return out_base, None
+    except (OSError, ValueError, RuntimeError) as exc:
+        return None, f"Invalid {label} directory: {exc}"
+
+
 @mcp.tool(
     title="Export Applications",
     description="Export tracked applications to CSV (formula-safe) or Markdown table in a safe local directory",
@@ -2020,31 +2057,15 @@ async def export_applications(
         cache_root = resolve_cache_root(app_ctx.cache_root)
         entries = list_applications(root=cache_root)
 
-    root_env = os.environ.get("CAREER_SCOUT_EXPORT_DIR") or os.environ.get(
-        "CAREER_SCOUT_BUNDLE_DIR"
+    out_base, dir_err = _resolve_safe_output_dir(
+        output_dir,
+        cache_root=cache_root,
+        env_vars=("CAREER_SCOUT_EXPORT_DIR", "CAREER_SCOUT_BUNDLE_DIR"),
+        default_subdir="exports",
+        label="export",
     )
-    allowed_root_raw = Path(root_env).expanduser() if root_env else cache_root
-    if allowed_root_raw.is_symlink():
-        return {
-            "success": False,
-            "error": "Configured export root must not be a symlink.",
-        }
-    allowed_root = allowed_root_raw.resolve()
-    allowed_root.mkdir(parents=True, exist_ok=True, mode=0o700)
-
-    if output_dir:
-        requested = Path(output_dir).expanduser()
-        if requested.is_symlink():
-            return {"success": False, "error": "output_dir must not be a symlink."}
-        out_base = requested.resolve()
-        if not out_base.is_relative_to(allowed_root):
-            return {
-                "success": False,
-                "error": f"output_dir must stay within allowed export root ({allowed_root}).",
-            }
-    else:
-        out_base = allowed_root if root_env else (allowed_root / "exports")
-    out_base.mkdir(parents=True, exist_ok=True, mode=0o700)
+    if dir_err or out_base is None:
+        return {"success": False, "error": dir_err or "Invalid export directory."}
 
     out_path = out_base / final_name
     if out_path.is_symlink():
@@ -2190,36 +2211,15 @@ async def generate_application_bundle(
 
     async with _resolve_app_context(ctx) as app_ctx:
         cache_root = resolve_cache_root(app_ctx.cache_root)
-    bundle_root_env = os.environ.get("CAREER_SCOUT_BUNDLE_DIR")
-    allowed_root_raw = (
-        Path(bundle_root_env).expanduser() if bundle_root_env else cache_root
+    out_base, dir_err = _resolve_safe_output_dir(
+        output_dir,
+        cache_root=cache_root,
+        env_vars=("CAREER_SCOUT_BUNDLE_DIR",),
+        default_subdir="bundles",
+        label="bundle",
     )
-    if allowed_root_raw.is_symlink():
-        return {
-            "success": False,
-            "error": "Configured bundle root must not be a symlink.",
-        }
-    allowed_root = allowed_root_raw.resolve()
-    allowed_root.mkdir(parents=True, exist_ok=True)
-
-    if output_dir:
-        requested = Path(output_dir).expanduser()
-        if requested.is_symlink():
-            return {
-                "success": False,
-                "error": "output_dir must not be a symlink.",
-            }
-        out_base = requested.resolve()
-        if not out_base.is_relative_to(allowed_root):
-            return {
-                "success": False,
-                "error": (
-                    f"output_dir must stay within allowed bundle root ({allowed_root})."
-                ),
-            }
-    else:
-        out_base = allowed_root if bundle_root_env else (allowed_root / "bundles")
-    out_base.mkdir(parents=True, exist_ok=True)
+    if dir_err or out_base is None:
+        return {"success": False, "error": dir_err or "Invalid bundle directory."}
 
     # Load profile
     profile: ResumeProfile | None = None
@@ -2995,7 +2995,9 @@ async def get_market_intelligence(
             employment_type=_unwrap_field(employment_type),
             remote_only=bool(_unwrap_field(remote_only)),
         )
-        prepared = filter_cohort_jobs(store.iter_jobs_for_analytics(), spec)
+        prepared = filter_cohort_jobs(
+            store.iter_jobs_for_analytics(validate_jobs=False), spec
+        )
         snaps = store.list_market_snapshots(cohort_key=spec.cohort_key(), limit=10)
         demand = analyze_skill_demand(
             (),
@@ -3074,7 +3076,9 @@ async def get_career_insights(
             location=_unwrap_field(location),
             country=_unwrap_field(country),
         )
-        prepared = filter_cohort_jobs(store.iter_jobs_for_analytics(), spec)
+        prepared = filter_cohort_jobs(
+            store.iter_jobs_for_analytics(validate_jobs=False), spec
+        )
         insights = analyze_career_insights(
             profile, (), _prepared=prepared, top_n=int(_unwrap_field(top_n))
         )
@@ -3115,7 +3119,9 @@ async def get_company_intelligence(
             location=_unwrap_field(location),
             country=_unwrap_field(country),
         )
-        records = store.iter_jobs_for_analytics(include_skills=False)
+        records = store.iter_jobs_for_analytics(
+            include_skills=False, validate_jobs=False
+        )
         out = analyze_company_hiring(
             records, cohort=spec, top_n=int(_unwrap_field(top_n))
         )
@@ -3189,13 +3195,19 @@ async def manage_market_snapshots(
         if act == "export":
             fname = (_unwrap_field(export_filename) or "market_intelligence.md").strip()
             fmt = _unwrap_field(export_format)
-            bundle_root_env = os.environ.get("CAREER_SCOUT_BUNDLE_DIR")
-            bundle_root = (
-                Path(bundle_root_env).expanduser()
-                if bundle_root_env
-                else (app_ctx.cache_root / "bundles")
+            bundle_root, dir_err = _resolve_safe_output_dir(
+                None,
+                cache_root=resolve_cache_root(app_ctx.cache_root),
+                env_vars=("CAREER_SCOUT_BUNDLE_DIR",),
+                default_subdir="bundles",
+                label="bundle",
             )
-            records = store.iter_jobs_for_analytics()
+            if dir_err or bundle_root is None:
+                return {
+                    "success": False,
+                    "error": dir_err or "Invalid bundle directory.",
+                }
+            records = store.iter_jobs_for_analytics(validate_jobs=False)
             report = analyze_skill_demand(records, cohort=spec)
             try:
                 out_path = export_intelligence_report(
@@ -3438,7 +3450,7 @@ async def manage_resume_versions(
     evidence_value = _unwrap_field(evidence_value)
     confirm = _unwrap_field(confirm)
 
-    def run() -> dict[str, Any]:
+    def run(root: Path) -> dict[str, Any]:
         try:
             if action == "import":
                 if not path:
@@ -3448,49 +3460,52 @@ async def manage_resume_versions(
                     display_name=display_name,
                     activate=activate,
                     replace=replace,
+                    root=root,
                 )
             if action == "list":
-                return appintel.list_resumes()
+                return appintel.list_resumes(root=root)
             if action == "inspect":
-                return appintel.inspect_resume(resume_id)
+                return appintel.inspect_resume(resume_id, root=root)
             if action == "select":
                 if resume_id is None:
                     raise AppIntelError("RESUME_REQUIRED", "Provide resume_id.")
-                return appintel.select_resume(resume_id)
+                return appintel.select_resume(resume_id, root=root)
             if action == "compare":
                 if resume_id is None or second_resume_id is None:
                     raise AppIntelError(
                         "RESUME_REQUIRED", "Provide resume_id and second_resume_id."
                     )
-                return appintel.compare_resumes(resume_id, second_resume_id)
+                return appintel.compare_resumes(resume_id, second_resume_id, root=root)
             if action == "remove":
                 if resume_id is None:
                     raise AppIntelError("RESUME_REQUIRED", "Provide resume_id.")
-                return appintel.remove_resume(resume_id, confirm=confirm)
+                return appintel.remove_resume(resume_id, confirm=confirm, root=root)
             if action == "confirm":
                 return appintel.confirm_evidence(
-                    evidence_ids or [], resume_id=resume_id
+                    evidence_ids or [], resume_id=resume_id, root=root
                 )
             if action == "preparations":
-                return appintel.list_preparations()
+                return appintel.list_preparations(root=root)
             if action == "remove-preparation":
                 if preparation_id is None:
                     raise AppIntelError(
                         "PREPARATION_REQUIRED", "Provide preparation_id."
                     )
-                return appintel.remove_preparation(preparation_id, confirm=confirm)
+                return appintel.remove_preparation(
+                    preparation_id, confirm=confirm, root=root
+                )
             if evidence_value is None or not evidence_ids:
                 raise AppIntelError(
                     "EVIDENCE_REQUIRED", "Provide evidence_ids and evidence_value."
                 )
             return appintel.correct_evidence(
-                evidence_ids[0], evidence_value, resume_id=resume_id
+                evidence_ids[0], evidence_value, resume_id=resume_id, root=root
             )
         except AppIntelError as exc:
             return {"success": False, "error": exc.to_dict()}
 
-    async with _resolve_app_context(ctx):
-        return await asyncio.to_thread(run)
+    async with _resolve_app_context(ctx) as app_ctx:
+        return await asyncio.to_thread(run, app_ctx.cache_root)
 
 
 @mcp.tool(
@@ -3513,19 +3528,20 @@ async def analyze_application_fit(
     from career_scout.appintel import service as appintel
     from career_scout.appintel.service import AppIntelError
 
-    def run() -> dict[str, Any]:
+    def run(root: Path) -> dict[str, Any]:
         try:
             return appintel.analyze_fit(
                 job_url=_unwrap_field(job_url),
                 job_description=_unwrap_field(job_description),
                 resume_id=_unwrap_field(resume_id),
                 include_semantic=_unwrap_field(include_semantic),
+                root=root,
             )
         except AppIntelError as exc:
             return {"success": False, "error": exc.to_dict()}
 
-    async with _resolve_app_context(ctx):
-        return await asyncio.to_thread(run)
+    async with _resolve_app_context(ctx) as app_ctx:
+        return await asyncio.to_thread(run, app_ctx.cache_root)
 
 
 @mcp.tool(
@@ -3548,19 +3564,20 @@ async def diagnose_and_plan_resume(
     from career_scout.appintel import service as appintel
     from career_scout.appintel.service import AppIntelError
 
-    def run() -> dict[str, Any]:
+    def run(root: Path) -> dict[str, Any]:
         try:
             return appintel.diagnose_and_plan(
                 job_url=_unwrap_field(job_url),
                 job_description=_unwrap_field(job_description),
                 resume_id=_unwrap_field(resume_id),
                 include_semantic=_unwrap_field(include_semantic),
+                root=root,
             )
         except AppIntelError as exc:
             return {"success": False, "error": exc.to_dict()}
 
-    async with _resolve_app_context(ctx):
-        return await asyncio.to_thread(run)
+    async with _resolve_app_context(ctx) as app_ctx:
+        return await asyncio.to_thread(run, app_ctx.cache_root)
 
 
 @mcp.tool(
@@ -3587,7 +3604,9 @@ async def prepare_application_documents(
     from career_scout.appintel import service as appintel
     from career_scout.appintel.service import AppIntelError
 
-    def run() -> dict[str, Any]:
+    raw_output_dir = _unwrap_field(output_dir)
+
+    def run(root: Path, safe_out_dir: str | None) -> dict[str, Any]:
         try:
             return appintel.prepare_documents(
                 job_url=_unwrap_field(job_url),
@@ -3595,15 +3614,31 @@ async def prepare_application_documents(
                 resume_id=_unwrap_field(resume_id),
                 motivation=_unwrap_field(motivation),
                 candidate_name=_unwrap_field(candidate_name),
-                output_dir=_unwrap_field(output_dir),
+                output_dir=safe_out_dir,
                 overwrite=_unwrap_field(overwrite),
                 include_semantic=_unwrap_field(include_semantic),
+                root=root,
             )
         except AppIntelError as exc:
             return {"success": False, "error": exc.to_dict()}
 
-    async with _resolve_app_context(ctx):
-        return await asyncio.to_thread(run)
+    async with _resolve_app_context(ctx) as app_ctx:
+        safe_out_dir: str | None = None
+        if raw_output_dir:
+            out_base, dir_err = _resolve_safe_output_dir(
+                raw_output_dir,
+                cache_root=resolve_cache_root(app_ctx.cache_root),
+                env_vars=("CAREER_SCOUT_BUNDLE_DIR",),
+                default_subdir="bundles",
+                label="bundle",
+            )
+            if dir_err or out_base is None:
+                return {
+                    "success": False,
+                    "error": dir_err or "Invalid bundle directory.",
+                }
+            safe_out_dir = str(out_base)
+        return await asyncio.to_thread(run, app_ctx.cache_root, safe_out_dir)
 
 
 @mcp.tool(
@@ -3626,19 +3661,20 @@ async def prepare_interview_kit(
     from career_scout.appintel import service as appintel
     from career_scout.appintel.service import AppIntelError
 
-    def run() -> dict[str, Any]:
+    def run(root: Path) -> dict[str, Any]:
         try:
             return appintel.prepare_interview(
                 job_url=_unwrap_field(job_url),
                 job_description=_unwrap_field(job_description),
                 resume_id=_unwrap_field(resume_id),
                 include_semantic=_unwrap_field(include_semantic),
+                root=root,
             )
         except AppIntelError as exc:
             return {"success": False, "error": exc.to_dict()}
 
-    async with _resolve_app_context(ctx):
-        return await asyncio.to_thread(run)
+    async with _resolve_app_context(ctx) as app_ctx:
+        return await asyncio.to_thread(run, app_ctx.cache_root)
 
 
 @mcp.tool(

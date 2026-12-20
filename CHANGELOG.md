@@ -4,6 +4,25 @@ All notable changes to `career-scout-mcp` are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [1.0.0] - 2026-12-20
+
+### Security & Hardening
+- **Shared Output Directory Containment (`server.py`)**: Extracted `_resolve_safe_output_dir` and enforced `CAREER_SCOUT_BUNDLE_DIR`/`CAREER_SCOUT_EXPORT_DIR`/`cache_root` containment and symlink rejection on `prepare_application_documents` and `get_market_intelligence(export)`, matching `export_applications` and `generate_application_bundle`.
+- **XML XXE/DOCTYPE Hardening (`adapters/weworkremotely.py`)**: Migrated RSS parsing from stdlib `ElementTree` to `lxml.etree.XMLParser(resolve_entities=False, no_network=True, dtd_validation=False, load_dtd=False)` with explicit `<!DOCTYPE`/`<!ENTITY` rejection.
+- **AppContext Root Forwarding (`server.py`)**: Forwarded `app_ctx.cache_root` to all `appintel` MCP tools (`manage_resume_versions`, `analyze_application_fit`, `diagnose_and_plan_resume`, `prepare_application_documents`, `prepare_interview_kit`).
+- **Optional Browser Fail-Closed Guard (`adapters/scrapling.py`, `uv.lock`)**: Upgraded `certifi` (`2026.11.20`), `soupsieve` (`4.1.6`), and `opentelemetry-api` (`1.46.2`) in `uv.lock`; added a fail-closed guard disabling optional `[browser]` execution when transitive `orjson` `3.8.4..3.13.0` (`PYSEC-2026-4403..4406`, no upstream fix available) is installed.
+- **Portability (`resume.py`)**: Added `CAREER_SCOUT_MARKITDOWN_PATH` and `shutil.which("markitdown")` fallback in `_markitdown_command`.
+
+### Database Reliability
+- **Schema Guard & Concurrency (`sqlite_store.py`, `semantic_index.py`)**: Rejected unsupported newer schemas (`user_version > SQLITE_SCHEMA_VERSION`) instead of silently opening them, and added `timeout=5.0` + `PRAGMA busy_timeout=5000` to direct read-only/index connections.
+- **Backup & Restore (`sqlite_store.py`, `cli.py`)**: Added `SqliteStore.backup_database`, `restore_database` (using `sqlite3.Connection.backup()`, `PRAGMA integrity_check`, `0o600` atomic writes, symlink rejection, and non-overwrite protection), and `career-scout-mcp db backup|restore`.
+
+### Performance
+- **10K Market Analytics Optimization (`models.py`, `market_intelligence.py`, `server.py`, `cli.py`)**: Added bounded `@lru_cache(maxsize=16384)` on `canonicalize_url`, `validate_jobs=False` for persisted SQLite analytics reads, and `_fast_job_from_payload`, reducing 10K `skill_demand` to `448.2 ms` (target `<500 ms`), `career_insights` to `492.2 ms` (target `<500 ms`), and `company_hiring` to `310.0 ms`, with 50K ingestion at `11.18 s` and `168.0 MiB` peak RSS.
+
+### Audits & Verification
+- Added `docs/audits/v1.0.0-architecture-audit.md`, `docs/audits/v1.0.0-security-audit.md`, `docs/benchmarks/v1.0.0-benchmark.md`, and stabilization tests (`test_v100_stabilization.py`, `test_v100_database_integrity.py`, `test_v100_source_reliability.py`, `test_v100_scheduler_soak.py`).
+
 ## [0.8.0] - 2026-12-20
 
 ### Added
@@ -23,7 +42,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - File size, page count, archive entry count, decompressed size, compression ratio, text length and line count are bounded. Macros, embedded objects, links and external references are never executed. Job descriptions and resumes are treated as untrusted data, not instructions.
 - No new mandatory dependency, paid API, external LLM service or network inference was added.
 
-## [0.7.0] - 2026-12-20
+## [0.7.0] - Unreleased
 
 - Added optional CPU ONNX semantic retrieval, an explicit model preparation command, and a resumable SQLite v9 job embedding index.
 - Added local lexical, semantic and hybrid search, similar-job discovery, profile evidence and per-result ranking explanations. Existing MCP schemas and search defaults are preserved.

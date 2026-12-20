@@ -7,6 +7,7 @@ import json
 import logging
 import os
 import sqlite3
+import tempfile
 import threading
 from collections.abc import Iterable, Iterator
 from contextlib import closing, suppress
@@ -480,6 +481,11 @@ class SqliteStore:
             self._conn.execute("PRAGMA foreign_keys=ON")
 
             version = self._conn.execute("PRAGMA user_version").fetchone()[0]
+            if version > SQLITE_SCHEMA_VERSION:
+                raise ValueError(
+                    f"Unsupported database schema version {version} "
+                    f"(max supported: {SQLITE_SCHEMA_VERSION})"
+                )
             if version == 0:
                 try:
                     self._conn.executescript("BEGIN IMMEDIATE; " + _SCHEMA_SQL)
@@ -3271,8 +3277,13 @@ class SqliteStore:
                 f.all_skills_json, f.required_skills_json, f.preferred_skills_json"""
             join = "LEFT JOIN job_skill_features f ON f.job_key = j.key"
         with closing(
-            sqlite3.connect(self.db_path.resolve().as_uri() + "?mode=ro", uri=True)
+            sqlite3.connect(
+                self.db_path.resolve().as_uri() + "?mode=ro",
+                uri=True,
+                timeout=5.0,
+            )
         ) as conn:
+            conn.execute("PRAGMA busy_timeout=5000")
             conn.row_factory = sqlite3.Row
             rows = conn.execute(
                 f"""SELECT {columns} FROM jobs j {join}
@@ -3421,6 +3432,91 @@ class SqliteStore:
         with self._lock:
             rows = self._conn.execute(sql, params).fetchall()
         return [self._decode_snapshot_row(r) for r in rows]
+
+    def backup_database(self, destination: str | Path) -> Path:
+        """Create a consistent SQLite backup using ``Connection.backup()``."""
+        dst_raw = Path(destination).expanduser()
+        if dst_raw.is_symlink():
+            raise ValueError("Backup destination must not be a symlink.")
+        dst_path = dst_raw.resolve()
+        dst_path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+        fd, tmp_name = tempfile.mkstemp(
+            dir=str(dst_path.parent), prefix=f".{dst_path.name}.", suffix=".bak.tmp"
+        )
+        os.close(fd)
+        tmp_path = Path(tmp_name)
+        try:
+            os.chmod(tmp_path, 0o600)
+            with closing(sqlite3.connect(str(tmp_path))) as dst_conn:
+                with self._lock:
+                    self._conn.backup(dst_conn)
+                check = dst_conn.execute("PRAGMA integrity_check").fetchone()
+                if not check or check[0] != "ok":
+                    raise RuntimeError("Backup failed PRAGMA integrity_check.")
+            os.chmod(tmp_path, 0o600)
+            os.replace(tmp_path, dst_path)
+            return dst_path
+        finally:
+            if tmp_path.exists():
+                with suppress(OSError):
+                    tmp_path.unlink()
+
+
+def restore_database(backup_path: str | Path, destination: str | Path) -> Path:
+    """Restore a SQLite backup into a new destination without overwriting existing files."""
+    src_raw = Path(backup_path).expanduser()
+    if src_raw.is_symlink():
+        raise ValueError("Backup source must not be a symlink.")
+    src_path = src_raw.resolve()
+    if not src_path.is_file():
+        raise FileNotFoundError(f"Backup file not found: {src_path}")
+
+    dst_raw = Path(destination).expanduser()
+    if dst_raw.is_symlink() or dst_raw.exists():
+        raise FileExistsError(
+            f"Refusing to overwrite existing restore destination: {dst_raw}"
+        )
+    dst_path = dst_raw.resolve()
+    dst_path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+
+    with closing(
+        sqlite3.connect(src_path.as_uri() + "?mode=ro", uri=True, timeout=5.0)
+    ) as src_conn:
+        src_conn.execute("PRAGMA busy_timeout=5000")
+        version_row = src_conn.execute("PRAGMA user_version").fetchone()
+        version = int(version_row[0]) if version_row else 0
+        if version <= 0 or version > SQLITE_SCHEMA_VERSION:
+            raise ValueError(
+                f"Unsupported or uninitialized backup schema version {version} "
+                f"(supported: 1..{SQLITE_SCHEMA_VERSION})."
+            )
+        check = src_conn.execute("PRAGMA integrity_check").fetchone()
+        if not check or check[0] != "ok":
+            raise RuntimeError("Backup source failed PRAGMA integrity_check.")
+
+        fd, tmp_name = tempfile.mkstemp(
+            dir=str(dst_path.parent), prefix=f".{dst_path.name}.", suffix=".restore.tmp"
+        )
+        os.close(fd)
+        tmp_path = Path(tmp_name)
+        try:
+            os.chmod(tmp_path, 0o600)
+            with closing(sqlite3.connect(str(tmp_path))) as dst_conn:
+                src_conn.backup(dst_conn)
+                dst_check = dst_conn.execute("PRAGMA integrity_check").fetchone()
+                if not dst_check or dst_check[0] != "ok":
+                    raise RuntimeError("Restored database failed integrity check.")
+            os.chmod(tmp_path, 0o600)
+            if dst_path.exists():
+                raise FileExistsError(
+                    f"Refusing to overwrite existing restore destination: {dst_path}"
+                )
+            os.replace(tmp_path, dst_path)
+            return dst_path
+        finally:
+            if tmp_path.exists():
+                with suppress(OSError):
+                    tmp_path.unlink()
 
 
 _STORE_LOCK = threading.Lock()

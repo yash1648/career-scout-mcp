@@ -26,7 +26,12 @@ _COMPATIBLE = "e.job_key = j.key AND e.index_id = ?"
 def index_connection(path: Path, *, writable: bool = False):
     mode = "rw" if writable else "ro"
     try:
-        conn = sqlite3.connect(path.absolute().as_uri() + f"?mode={mode}", uri=True)
+        conn = sqlite3.connect(
+            path.resolve().as_uri() + f"?mode={mode}",
+            uri=True,
+            timeout=5.0,
+        )
+        conn.execute("PRAGMA busy_timeout=5000")
     except sqlite3.OperationalError:
         raise SemanticError(
             "database_unavailable", "The local jobs database is unavailable."

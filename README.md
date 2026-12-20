@@ -279,6 +279,30 @@ Companion skill at `~/.agents/skills/career-scout/SKILL.md` symlinked into all 8
 
 MIT
 
+## Database Backup & Restore
+
+Use the SQLite-consistent backup/restore commands (safe during active WAL writes; `restore` refuses to overwrite existing files):
+
+```bash
+career-scout-mcp db backup /path/to/career_scout.bak.db
+career-scout-mcp db restore /path/to/career_scout.bak.db /path/to/restored.db
+```
+
+Note: SQLite WAL files and backups cannot guarantee cryptographic erasure of deleted rows from underlying storage devices.
+
+## Platform & Python Support Matrix
+
+| Target | Status | Notes |
+|---|---|---|
+| Linux x86_64 (`Python 3.11`) | **Verified** | Full offline test suite, CLI, MCP stdio, SQLite WAL+FTS5, and 60-minute soak tested. |
+| Linux (`Python 3.12+`) | **Expected / Unverified** | `requires-python = ">=3.11"`, not tested in local CI. |
+| macOS / Windows | **Unverified** | Not tested on macOS or Windows; POSIX `start_new_session` / `notify-send` / `systemd` helpers are Linux-oriented. |
+
+## Stable vs Experimental Features
+
+- **Stable**: Multi-source HTTP/ATS discovery, deterministic boundary-aware ranking & eligibility filtering, SQLite v10 persistence (`WAL` + `FTS5`), application tracking/exports/bundles, persistent monitoring & notifications, market/career/company intelligence, and deterministic application readiness/evidence workflows.
+- **Experimental (Opt-in)**: Local CPU ONNX semantic retrieval (`[semantic]` extra + `CAREER_SCOUT_SEMANTIC=1`), optional browser adapters (`[browser]` extra + `include_optional_sources=True`), and PDF/DOCX conversion via external `markitdown`.
+
 ## Search, eligibility, and verification in v0.3.0
 
 Use role synonyms and canonical skills in free text. `Software Engineering Intern +Python -sales` requires Python and excludes sales. Use quotation marks for a required phrase, such as `"payment processing"`. Local search gathers up to 500 FTS5 candidates and applies contextual matching before pagination. Deep pages can run out within that budget. Live relevance filtering depends on the tool and source.

@@ -183,6 +183,16 @@ def build_parser() -> argparse.ArgumentParser:
             command.add_argument("--overwrite", action="store_true")
     outcomes = apply_sub.add_parser("outcomes")
     outcomes.add_argument("--days", type=int, default=None)
+
+    db_parser = sub.add_parser("db", help="Database backup and restore")
+    db_sub = db_parser.add_subparsers(dest="db_cmd", required=True)
+    db_backup = db_sub.add_parser("backup", help="Create a consistent SQLite backup")
+    db_backup.add_argument("destination", help="Backup file path")
+    db_restore = db_sub.add_parser(
+        "restore", help="Restore a backup to a new database path"
+    )
+    db_restore.add_argument("backup_path", help="Source backup file path")
+    db_restore.add_argument("destination", help="Target new database path")
     return parser
 
 
@@ -207,6 +217,18 @@ def main(argv: list[str] | None = None) -> int:
         result = _apply_cli(args)
         print(json.dumps(result, indent=2, default=str))
         return 0 if result.get("success") else 1
+
+    if args.command == "db":
+        from career_scout.sqlite_store import restore_database
+
+        if args.db_cmd == "backup":
+            store = _get_store()
+            out = store.backup_database(args.destination)
+            print(json.dumps({"success": True, "backup_path": str(out)}, indent=2))
+            return 0
+        out = restore_database(args.backup_path, args.destination)
+        print(json.dumps({"success": True, "restored_path": str(out)}, indent=2))
+        return 0
 
     store = _get_store()
     result: Any = {}
@@ -279,7 +301,8 @@ def main(argv: list[str] | None = None) -> int:
                 role=args.role, location=args.location, country=args.country
             )
             records = store.iter_jobs_for_analytics(
-                include_skills=args.intel_cmd != "companies"
+                include_skills=args.intel_cmd != "companies",
+                validate_jobs=False,
             )
             if args.intel_cmd == "market":
                 result = analyze_skill_demand(records, cohort=spec)

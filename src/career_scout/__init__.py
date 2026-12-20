@@ -5,6 +5,6 @@ connection. The MCP server itself lives in :mod:`career_scout.server` and is
 imported on demand by :mod:`career_scout.__main__`.
 """
 
-__version__ = "0.8.0"
+__version__ = "1.0.0"
 
 __all__ = ["__version__"]

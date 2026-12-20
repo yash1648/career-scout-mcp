@@ -17,6 +17,7 @@ Portals this enables:
 from __future__ import annotations
 
 import asyncio
+import importlib.metadata
 import importlib.util
 import logging
 import re
@@ -58,6 +59,31 @@ def _is_challenge(text: str) -> bool:
             "attention required",
         )
     )
+
+
+def _parse_version_tuple(raw: str) -> tuple[int, int, int]:
+    parts: list[int] = []
+    for chunk in raw.split(".")[:3]:
+        digits = "".join(ch for ch in chunk if ch.isdigit())
+        parts.append(int(digits) if digits else 0)
+    while len(parts) < 3:
+        parts.append(0)
+    return (parts[0], parts[1], parts[2])
+
+
+def _assert_browser_dependency_safe() -> None:
+    """Fail closed when optional browser transitive ``orjson`` matches PYSEC-2026-4403..4406."""
+    try:
+        orjson_ver = importlib.metadata.version("orjson")
+    except importlib.metadata.PackageNotFoundError:
+        return
+    ver = _parse_version_tuple(orjson_ver)
+    if (3, 8, 4) <= ver <= (3, 13, 0):
+        raise PortalFetchError(
+            "unavailable",
+            f"Optional [browser] execution disabled fail-closed: orjson=={orjson_ver} "
+            "has unpatched advisories (PYSEC-2026-4403..4406). Upgrade orjson >3.13.0 when available.",
+        )
 
 
 @dataclass
@@ -104,6 +130,7 @@ class ScraplingAdapter(PortalAdapter):
         """Reuse an injected pool or lazily create an adapter-owned pool."""
         if self._closed:
             raise RuntimeError("Scrapling adapter is closed")
+        _assert_browser_dependency_safe()
         if self._pool is not None:
             return self._pool
         pool_config = ScraplingPoolConfig(
@@ -134,6 +161,7 @@ class ScraplingAdapter(PortalAdapter):
         self, query: str, filters: dict[str, Any]
     ) -> list[JobPosting]:
         """Internal fetch implementation using Scrapling session pool."""
+        _assert_browser_dependency_safe()
         if importlib.util.find_spec("scrapling") is None:
             raise PortalFetchError(
                 "unavailable",
@@ -202,6 +230,7 @@ class ScraplingAdapter(PortalAdapter):
         """
         from career_scout.verify import validate_public_http_url
 
+        _assert_browser_dependency_safe()
         await validate_public_http_url(url)
         pool = await self._get_pool()
         try:

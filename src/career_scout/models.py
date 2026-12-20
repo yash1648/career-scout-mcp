@@ -22,6 +22,7 @@ recon (see docs/PORTAL-RECON.md):
 import re
 from collections.abc import Iterable
 from datetime import UTC, datetime
+from functools import lru_cache
 from itertools import pairwise
 from typing import Annotated, Any, Literal, Self, get_args
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
@@ -481,12 +482,12 @@ def require_http_url(value: str) -> str:
 HttpJobUrl = Annotated[NonBlankStr, AfterValidator(require_http_url)]
 
 
-def canonicalize_url(url: str) -> str:
-    """Drop fragment, tracking parameters and trailing slash so duplicates compare equal.
+@lru_cache(maxsize=16384)
+def _canonicalize_url_cached(url: str) -> str:
+    return _canonicalize_url_uncached(url)
 
-    Shared by the de-duplication in server.py and the cache key in store.py. Never raises: a
-    URL that cannot be parsed is returned with only its trailing slash removed.
-    """
+
+def _canonicalize_url_uncached(url: str) -> str:
     parts = urlsplit(url)
     if not parts.netloc:
         return url.rstrip("/")
@@ -498,6 +499,17 @@ def canonicalize_url(url: str) -> str:
     path = parts.path.rstrip("/") or "/"
     query = urlencode(kept)
     return urlunsplit((parts.scheme.lower(), parts.netloc.lower(), path, query, ""))
+
+
+def canonicalize_url(url: str) -> str:
+    """Drop fragment, tracking parameters and trailing slash so duplicates compare equal.
+
+    Shared by the de-duplication in server.py and the cache key in store.py. Never raises: a
+    URL that cannot be parsed is returned with only its trailing slash removed.
+    """
+    if len(url) <= 2048:
+        return _canonicalize_url_cached(url)
+    return _canonicalize_url_uncached(url)
 
 
 def urls_equal_canonical(a: str | None, b: str | None) -> bool:

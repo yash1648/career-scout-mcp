@@ -28,6 +28,7 @@ import hashlib
 import json
 import os
 import re
+import shutil
 import subprocess
 import tempfile
 from collections.abc import Sequence
@@ -246,12 +247,20 @@ def _markitdown_command(
     """
     if override:
         return [*override, str(input_path)]
+    env_bin = os.environ.get("CAREER_SCOUT_MARKITDOWN_PATH")
+    if env_bin:
+        env_path = Path(env_bin).expanduser()
+        if env_path.is_file() and os.access(env_path, os.X_OK):
+            return [str(env_path), str(input_path)]
     cli = home / _CLI
     if cli.is_file() and os.access(cli, os.X_OK):
         return [str(cli), str(input_path)]
     venv_py = home / _VENV_PY
     if venv_py.is_file():
         return [str(venv_py), "-m", "markitdown", str(input_path)]
+    which_bin = shutil.which("markitdown")
+    if which_bin:
+        return [which_bin, str(input_path)]
     return None
 
 

@@ -16,6 +16,8 @@ from itertools import combinations
 from pathlib import Path
 from typing import Any
 
+from pydantic import ValidationError
+
 from career_scout.dedup import deduplicate_jobs
 from career_scout.models import (
     JobPosting,
@@ -179,6 +181,64 @@ def normalize_company_identity(company: str | None) -> str:
 
 CohortData = tuple[list[JobPosting], dict[str, dict[str, Any]], dict[str, Any]]
 
+_JOB_DEFAULTS: dict[str, Any] = {
+    name: (
+        field.default_factory() if field.default_factory is not None else field.default
+    )
+    for name, field in JobPosting.model_fields.items()
+    if not field.is_required()
+}
+
+
+_EMPTY_FIELDS_SET: set[str] = set()
+
+
+def _fast_job_from_payload(payload: Any) -> JobPosting:
+    """Construct a ``JobPosting`` from a persisted SQLite JSON dict without re-validating."""
+    if isinstance(payload, JobPosting):
+        return payload
+    if isinstance(payload, dict) and {"source", "title", "url"} <= payload.keys():
+        src = payload.get("source")
+        title = payload.get("title")
+        url = payload.get("url")
+        if (
+            isinstance(src, str)
+            and src.strip()
+            and isinstance(title, str)
+            and title.strip()
+            and isinstance(url, str)
+            and url.strip().startswith(("http://", "https://"))
+        ):
+            merged = {**_JOB_DEFAULTS, **payload}
+            list_ok = True
+            for list_key in (
+                "locations",
+                "skill_hints",
+                "alternate_sources",
+                "duplicate_urls",
+            ):
+                val = merged.get(list_key)
+                if not isinstance(val, list) or not all(
+                    isinstance(item, str) for item in val
+                ):
+                    list_ok = False
+                    break
+                merged[list_key] = list(val)
+            if list_ok:
+                posted = merged.get("posted_at")
+                if isinstance(posted, str):
+                    merged["posted_at"] = parse_posted_at(posted)
+                elif posted is not None and not isinstance(posted, datetime):
+                    list_ok = False
+            if list_ok:
+                job = object.__new__(JobPosting)
+                object.__setattr__(job, "__dict__", merged)
+                object.__setattr__(job, "__pydantic_fields_set__", _EMPTY_FIELDS_SET)
+                object.__setattr__(job, "__pydantic_extra__", None)
+                object.__setattr__(job, "__pydantic_private__", None)
+                return job
+    return JobPosting.model_validate(payload)
+
 
 def filter_cohort_jobs(
     records: Iterable[dict[str, Any] | JobPosting],
@@ -194,7 +254,10 @@ def filter_cohort_jobs(
                 job = rec
                 meta = {}
             else:
-                job = JobPosting.model_validate(rec["payload"])
+                try:
+                    job = _fast_job_from_payload(rec["payload"])
+                except (ValidationError, TypeError, ValueError):
+                    continue
                 meta = {
                     k: rec.get(k)
                     for k in (
@@ -682,7 +745,7 @@ def create_market_snapshot(
         until=spec.until or now_dt,
     )
     store.backfill_skill_features()
-    records = store.iter_jobs_for_analytics()
+    records = store.iter_jobs_for_analytics(validate_jobs=False)
     jobs, meta_by_url, cohort_meta = filter_cohort_jobs(records, bounded_spec)
     demand, _ = _analyze_skill_demand_core(jobs, meta_by_url, cohort_meta, top_n=25)
     geo = analyze_geo_and_role_distribution(jobs, cohort=None)

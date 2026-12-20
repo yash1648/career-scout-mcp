@@ -12,9 +12,9 @@ import re
 from datetime import datetime
 from email.utils import parsedate_to_datetime
 from typing import Any
-from xml.etree import ElementTree
 
 import httpx
+from lxml import etree
 from pydantic import ValidationError
 
 from career_scout.adapters.base import (
@@ -65,9 +65,18 @@ def _split_company_title(raw_title: str) -> tuple[str | None, str]:
 
 def parse_rss_items(xml_text: str, *, source_id: str = SOURCE_ID) -> list[JobPosting]:
     """Parse a WeWorkRemotely RSS XML feed into validated JobPosting objects."""
+    raw_bytes = xml_text.encode("utf-8") if isinstance(xml_text, str) else xml_text
+    if b"<!DOCTYPE" in raw_bytes or b"<!ENTITY" in raw_bytes:
+        raise ValueError("Rejected RSS XML containing DOCTYPE/ENTITY declaration")
+    parser = etree.XMLParser(
+        resolve_entities=False,
+        no_network=True,
+        dtd_validation=False,
+        load_dtd=False,
+    )
     try:
-        root = ElementTree.fromstring(xml_text)
-    except ElementTree.ParseError as exc:
+        root = etree.fromstring(raw_bytes, parser=parser)
+    except etree.XMLSyntaxError as exc:
         raise ValueError("Feed did not contain well-formed RSS XML") from exc
     channel = root.find("channel")
     if root.tag != "rss" or channel is None:
