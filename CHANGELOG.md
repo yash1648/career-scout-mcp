@@ -4,6 +4,14 @@ All notable changes to `career-scout-mcp` are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.6.0] - 2026-12-20
+
+### Added
+- **Skill Demand & Personalized Career Intelligence (`market_intelligence.py`)**: Canonical skill frequency (at most once per unique job), required vs preferred splits, co-occurrence pairs, common stacks, candidate skill coverage, explainable learning priorities, transferable/complementary skills, readiness indicators, and what-if skill-match simulations.
+- **Salary & Company Hiring Intelligence (`salary.py`, `market_intelligence.py`)**: Quartiles (`q1`, `q3`, `iqr`), compensation type separation (`internship_stipend`, `contract_rate`, `full_time_base`), disclosure rates, explicit annualization assumptions, conservative company identity normalization, openings/closures/reposts, and geographic/India/role breakdowns.
+- **SQLite v8 & Historical Snapshots (`sqlite_store.py`)**: Transactional migrations through SQLite v8 adding `market_snapshots` (idempotent daily/weekly snapshots with source-coverage Jaccard overlap qualification) and `job_skill_features` (versioned, content-digest-keyed skill feature cache with bounded resumable backfill).
+- **MCP, CLI & Safe Reports (`server.py`, `cli.py`)**: Added 4 coherent MCP tools (`get_market_intelligence`, `get_career_insights`, `get_company_intelligence`, `manage_market_snapshots`; 23 total tools preserving all 19 v0.5.0 schemas), `intelligence` CLI subcommands, and formula-safe CSV/Markdown report exports.
+
 ## [0.5.0] - 2026-12-20
 
 ### Added

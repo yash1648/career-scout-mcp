@@ -2910,6 +2910,274 @@ async def run_monitoring_check(
         return out
 
 
+@mcp.tool(
+    title="Market Intelligence",
+    description="Analyze skill demand, salary distributions, and geographic/role/work-mode breakdowns over locally cached jobs (zero network calls).",
+    annotations=ToolAnnotations(
+        read_only_hint=True,
+        destructive_hint=False,
+        idempotent_hint=True,
+        open_world_hint=False,
+    ),
+)
+async def get_market_intelligence(
+    role: str | None = Field(
+        default=None, description="Optional role or skill cohort filter"
+    ),
+    location: str | None = Field(
+        default=None, description="Optional city/region filter"
+    ),
+    country: str | None = Field(
+        default=None, description="Optional country filter (e.g. 'India')"
+    ),
+    seniority: str | None = Field(
+        default=None,
+        description="Optional seniority filter: intern, fresher, senior, mid_or_unspecified",
+    ),
+    employment_type: str | None = Field(
+        default=None,
+        description="Optional employment type filter: internship, contract, part_time, full_time",
+    ),
+    remote_only: bool = Field(
+        default=False, description="Restrict cohort to remote-compatible roles"
+    ),
+    top_n: int = Field(default=20, ge=1, le=50, description="Top skills to return"),
+    ctx: Context[AppContext] = None,
+) -> dict[str, Any]:
+    """Compute local-first skill demand, salary, and geographic/role intelligence."""
+    async with _resolve_app_context(ctx) as app_ctx:
+        from career_scout.market_intelligence import (
+            CohortSpec,
+            analyze_geo_and_role_distribution,
+            analyze_skill_demand,
+            filter_cohort_jobs,
+        )
+        from career_scout.salary import aggregate_salary_insights
+        from career_scout.sqlite_store import get_sqlite_store
+
+        store = get_sqlite_store(app_ctx.cache_root)
+        spec = CohortSpec(
+            role=_unwrap_field(role),
+            location=_unwrap_field(location),
+            country=_unwrap_field(country),
+            seniority=_unwrap_field(seniority),
+            employment_type=_unwrap_field(employment_type),
+            remote_only=bool(_unwrap_field(remote_only)),
+        )
+        records = store.list_jobs_for_analytics()
+        snaps = store.list_market_snapshots(cohort_key=spec.cohort_key(), limit=10)
+        demand = analyze_skill_demand(
+            records,
+            cohort=spec,
+            top_n=int(_unwrap_field(top_n)),
+            historical_snapshots=snaps,
+        )
+        geo = analyze_geo_and_role_distribution(records, cohort=spec)
+        jobs, _meta, _cmeta = filter_cohort_jobs(records, spec)
+        salary = aggregate_salary_insights(jobs)
+        return {
+            "success": True,
+            "cohort": demand["cohort"],
+            "skill_demand": {
+                "top_skills": demand["top_skills"],
+                "co_occurrence": demand["co_occurrence"],
+                "common_stacks": demand["common_stacks"],
+                "emerging_or_declining": demand["emerging_or_declining"],
+            },
+            "salary_intelligence": salary,
+            "geo_and_role_distribution": {
+                "by_country": geo["by_country"],
+                "india_breakdown": geo["india_breakdown"],
+                "by_work_mode": geo["by_work_mode"],
+                "by_seniority": geo["by_seniority"],
+                "by_employment_type": geo["by_employment_type"],
+            },
+        }
+
+
+@mcp.tool(
+    title="Career Insights",
+    description="Compute personalized skill coverage, learning priorities, transferable/complementary skills, and what-if simulations for a profile.",
+    annotations=ToolAnnotations(
+        read_only_hint=True,
+        destructive_hint=False,
+        idempotent_hint=True,
+        open_world_hint=False,
+    ),
+)
+async def get_career_insights(
+    profile_name: str = Field(
+        default="default", description="Saved resume profile name"
+    ),
+    role: str | None = Field(default=None, description="Optional role cohort filter"),
+    location: str | None = Field(
+        default=None, description="Optional location cohort filter"
+    ),
+    country: str | None = Field(default=None, description="Optional country filter"),
+    top_n: int = Field(
+        default=10, ge=1, le=30, description="Top learning priorities to return"
+    ),
+    ctx: Context[AppContext] = None,
+) -> dict[str, Any]:
+    """Compute personalized career readiness and skill-gap insights over local cache."""
+    async with _resolve_app_context(ctx) as app_ctx:
+        from career_scout.market_intelligence import (
+            CohortSpec,
+            analyze_career_insights,
+            analyze_geo_and_role_distribution,
+        )
+        from career_scout.sqlite_store import get_sqlite_store
+
+        store = get_sqlite_store(app_ctx.cache_root)
+        pname = _unwrap_field(profile_name)
+        loaded = store.load_profile(pname) or store.load_latest_profile()
+        if loaded is None:
+            return {
+                "success": False,
+                "error": f"Profile {pname!r} not found. Parse or save a resume profile first.",
+            }
+        profile = ResumeProfile.model_validate(loaded[0])
+        spec = CohortSpec(
+            role=_unwrap_field(role),
+            location=_unwrap_field(location),
+            country=_unwrap_field(country),
+        )
+        records = store.list_jobs_for_analytics()
+        insights = analyze_career_insights(
+            profile, records, cohort=spec, top_n=int(_unwrap_field(top_n))
+        )
+        geo = analyze_geo_and_role_distribution(records, cohort=spec, profile=profile)
+        insights["candidate_eligibility"] = geo["candidate_eligibility"]
+        return {"success": True, **insights}
+
+
+@mcp.tool(
+    title="Company Hiring Intelligence",
+    description="Analyze observed company hiring activity, closures, reposts, internships, and source provenance locally.",
+    annotations=ToolAnnotations(
+        read_only_hint=True,
+        destructive_hint=False,
+        idempotent_hint=True,
+        open_world_hint=False,
+    ),
+)
+async def get_company_intelligence(
+    role: str | None = Field(default=None, description="Optional role cohort filter"),
+    location: str | None = Field(
+        default=None, description="Optional location cohort filter"
+    ),
+    country: str | None = Field(default=None, description="Optional country filter"),
+    top_n: int = Field(
+        default=25, ge=1, le=100, description="Maximum companies to return"
+    ),
+    ctx: Context[AppContext] = None,
+) -> dict[str, Any]:
+    """Compute conservative company-level observed hiring analytics."""
+    async with _resolve_app_context(ctx) as app_ctx:
+        from career_scout.market_intelligence import CohortSpec, analyze_company_hiring
+        from career_scout.sqlite_store import get_sqlite_store
+
+        store = get_sqlite_store(app_ctx.cache_root)
+        spec = CohortSpec(
+            role=_unwrap_field(role),
+            location=_unwrap_field(location),
+            country=_unwrap_field(country),
+        )
+        records = store.list_jobs_for_analytics()
+        out = analyze_company_hiring(
+            records, cohort=spec, top_n=int(_unwrap_field(top_n))
+        )
+        return {"success": True, **out}
+
+
+@mcp.tool(
+    title="Manage Market Snapshots",
+    description="Create idempotent historical market snapshots, analyze comparable trends, list snapshots, or export safe Markdown/CSV reports.",
+    annotations=ToolAnnotations(
+        read_only_hint=False,
+        destructive_hint=False,
+        idempotent_hint=True,
+        open_world_hint=False,
+    ),
+)
+async def manage_market_snapshots(
+    action: Literal["create", "trends", "list", "export"] = Field(
+        default="trends", description="Snapshot or report action"
+    ),
+    period_type: Literal["daily", "weekly"] = Field(
+        default="daily", description="Snapshot period granularity"
+    ),
+    role: str | None = Field(default=None, description="Optional role cohort filter"),
+    location: str | None = Field(
+        default=None, description="Optional location cohort filter"
+    ),
+    country: str | None = Field(default=None, description="Optional country filter"),
+    export_filename: str | None = Field(
+        default=None,
+        description="Relative filename inside bundle dir for action='export'",
+    ),
+    export_format: Literal["markdown", "csv"] = Field(
+        default="markdown", description="Export format for action='export'"
+    ),
+    ctx: Context[AppContext] = None,
+) -> dict[str, Any]:
+    """Manage historical market snapshots and safe local intelligence report exports."""
+    async with _resolve_app_context(ctx) as app_ctx:
+        from career_scout.market_intelligence import (
+            CohortSpec,
+            analyze_historical_trends,
+            analyze_skill_demand,
+            create_market_snapshot,
+            export_intelligence_report,
+        )
+        from career_scout.sqlite_store import get_sqlite_store
+
+        store = get_sqlite_store(app_ctx.cache_root)
+        act = _unwrap_field(action)
+        ptype = _unwrap_field(period_type)
+        spec = CohortSpec(
+            role=_unwrap_field(role),
+            location=_unwrap_field(location),
+            country=_unwrap_field(country),
+        )
+
+        if act == "create":
+            snap = create_market_snapshot(store, period_type=ptype, cohort=spec)
+            return {"success": True, "snapshot": snap}
+        if act == "list":
+            snaps = store.list_market_snapshots(
+                cohort_key=spec.cohort_key(), period_type=ptype
+            )
+            return {"success": True, "count": len(snaps), "snapshots": snaps}
+        if act == "trends":
+            return {
+                "success": True,
+                **analyze_historical_trends(store, cohort=spec, period_type=ptype),
+            }
+        if act == "export":
+            fname = (_unwrap_field(export_filename) or "market_intelligence.md").strip()
+            fmt = _unwrap_field(export_format)
+            bundle_root_env = os.environ.get("CAREER_SCOUT_BUNDLE_DIR")
+            bundle_root = (
+                Path(bundle_root_env).expanduser()
+                if bundle_root_env
+                else (app_ctx.cache_root / "bundles")
+            )
+            records = store.list_jobs_for_analytics()
+            report = analyze_skill_demand(records, cohort=spec)
+            try:
+                out_path = export_intelligence_report(
+                    report,
+                    output_path=bundle_root / fname,
+                    fmt=fmt,
+                    allowed_root=bundle_root,
+                )
+            except ValueError as exc:
+                return {"success": False, "error": str(exc)}
+            return {"success": True, "path": str(out_path), "format": fmt}
+        return {"success": False, "error": f"Unsupported action: {act}"}
+
+
 @mcp.prompt(
     title="Discover and Shortlist Jobs",
     description="Run the end-to-end discovery, verification, and tailoring workflow for a resume.",

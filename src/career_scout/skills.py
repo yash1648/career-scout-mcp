@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import hashlib
+import json
 import re
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
@@ -668,3 +670,65 @@ def filter_jobs_with_relaxation(
         if id(j) not in strict_ids and match_query_to_job(relaxed_intent, j)
     ]
     return strict, relaxed
+
+
+SKILL_FEATURE_VERSION = (
+    "v1:"
+    + hashlib.sha256(
+        json.dumps(sorted(SKILL_ALIASES.items()), separators=(",", ":")).encode()
+    ).hexdigest()[:12]
+)
+
+
+def compute_skill_content_digest(job: Any) -> str:
+    """Compute a deterministic digest of fields used for skill feature extraction."""
+    if isinstance(job, Mapping):
+        title = str(job.get("title") or "")
+        tags = sorted(str(t) for t in (job.get("tags") or []))
+        desc = str(job.get("description") or "")
+    else:
+        title = str(getattr(job, "title", "") or "")
+        tags = sorted(str(t) for t in (getattr(job, "tags", None) or []))
+        desc = str(getattr(job, "description", "") or "")
+    blob = f"{title}\x00{','.join(tags)}\x00{desc}"
+    return hashlib.sha256(blob.encode()).hexdigest()[:24]
+
+
+def extract_job_skill_features(job: Any) -> tuple[str, list[str], list[str], list[str]]:
+    """Extract ``(content_digest, all_skills, required_skills, preferred_skills)`` canonically."""
+    if isinstance(job, Mapping):
+        title = str(job.get("title") or "")
+        tags = job.get("tags") or []
+        desc = str(job.get("description") or "")
+    else:
+        title = str(getattr(job, "title", "") or "")
+        tags = getattr(job, "tags", None) or []
+        desc = str(getattr(job, "description", "") or "")
+
+    found: set[str] = set()
+    for t in tags:
+        c = canonicalize_skill(str(t))
+        if c:
+            found.add(c)
+    text = " ".join(p for p in (title, desc) if p)
+    if text:
+        for s in extract_skills_from_text(text):
+            c = canonicalize_skill(s)
+            if c:
+                found.add(c)
+
+    req_set: set[str] = set()
+    pref_set: set[str] = set()
+    if desc and desc.strip():
+        req_list, pref_list = categorize_jd_skills(desc)
+        for s in req_list:
+            c = canonicalize_skill(s)
+            if c:
+                req_set.add(c)
+        for s in pref_list:
+            c = canonicalize_skill(s)
+            if c:
+                pref_set.add(c)
+
+    digest = compute_skill_content_digest(job)
+    return digest, sorted(found), sorted(req_set), sorted(pref_set)

@@ -8,9 +8,10 @@ A production-quality MCP server that performs the entire job-hunting pipeline en
 - **Multi-Portal Search**: 9 core HTTP/RSS portals (Remotive, Arbeitnow, Jobicy, RemoteOK, Himalayas `/search`, Freshersworld, Hasjob, Hirist, WeWorkRemotely) + skill-routed Python.org RSS + configurable ATS boards (`ats_boards`: Greenhouse, Lever, Ashby, Workable, SmartRecruiters, Recruitee, Personio, Rippling, Breezy) + deterministic source routing (`source_router.py`) + incremental TTL/304 caching (`incremental.py`) + optional Adzuna + Exa web search + default-off optional/browser sources (`instahyre` 404 live, `naukri`, `foundit`, `bayt`, `linkedin`, `browser`)
 - **Intelligent Eligibility & Ranking**: Explicit geographic/remote-region & seniority eligibility assessment (`eligible`, `incompatible`, `unknown`), unified boundary-aware skill matching (`C`, `R`, `Go`, `C++`, `C#`, `.NET`), experience-band compatibility, recency decay
 - **Structured Verification**: Separates `listing_status` (`confirmed_live`, `confirmed_closed`, `spa_content_unavailable`, etc.) from `application_status` (`accessible`, `login_required`, `blocked`, etc.) with connection-time SSRF/redirect IP validation (`net_security.py`) and streaming byte caps
-- **SQLite WAL + FTS5 Cache (v6)**: `~/.cache/career-scout/career_scout.db` (`0700`/`0600` permissions) with `first_seen_at`/`last_seen_at`/`closed_at`/`job_changes` lifecycle tracking, `source_sync_state`, `ats_registry`, `saved_searches`, `monitoring_runs`, `scheduler_leases`, `notification_outbox`, and transactional JSON import
+- **SQLite WAL + FTS5 Cache (v8)**: `~/.cache/career-scout/career_scout.db` (`0700`/`0600` permissions) with `first_seen_at`/`last_seen_at`/`closed_at`/`job_changes`, `source_sync_state`, `ats_registry`, `saved_searches`, `monitoring_runs`, `scheduler_leases`, `notification_outbox`, `market_snapshots`, `job_skill_features`, and transactional JSON import
+- **Career & Market Intelligence**: Local-first skill demand, personalized skill-gap & what-if simulations, quartile salary analytics (separated by currency, period, and compensation type), conservative company hiring analytics, idempotent historical snapshots, and formula-safe CSV/Markdown exports (`career-scout-mcp intelligence ...`)
 - **Proactive Monitoring & Notifications**: Explicit CLI worker (`career-scout-mcp monitor start|run-once|status`), saved searches, daily/weekly digests, DST-safe quiet hours, and optional `notify-send` desktop alerts (never starts automatically; cannot monitor while worker is stopped or host is offline)
-- **MCP Tools**: 19 tools exposed via stdio transport with `AppContext` lifespan DI and complete `ToolAnnotations`
+- **MCP Tools**: 23 tools exposed via stdio transport with `AppContext` lifespan DI and complete `ToolAnnotations`
 
 ## Installation
 
@@ -45,6 +46,13 @@ uv run career-scout-mcp searches add --name india-py --query "python intern" --l
 uv run career-scout-mcp monitor run-once
 uv run career-scout-mcp notifications list
 uv run career-scout-mcp digest --period daily
+
+# Local Career & Market Intelligence (CLI, zero network calls)
+uv run career-scout-mcp intelligence market --country India
+uv run career-scout-mcp intelligence career --profile default --country India
+uv run career-scout-mcp intelligence companies --country India
+uv run career-scout-mcp intelligence snapshot --period daily
+uv run career-scout-mcp intelligence trends --period daily
 
 # Optional Linux user systemd service (manual install only):
 # cp docs/systemd/career-scout-monitor.service ~/.config/systemd/user/

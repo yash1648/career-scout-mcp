@@ -108,6 +108,6 @@ async def test_mcp_prompts_and_tools_unchanged() -> None:
     assert "get_follow_ups" in p2.messages[0].content.text
 
     tools = await server.mcp.list_tools()
-    assert len(tools) == 19
+    assert len(tools) == 23
     for t in tools:
         assert "ctx" not in ((t.input_schema or {}).get("properties") or {})

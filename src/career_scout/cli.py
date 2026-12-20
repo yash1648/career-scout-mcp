@@ -75,6 +75,31 @@ def build_parser() -> argparse.ArgumentParser:
     dig = sub.add_parser("digest", help="Generate a daily or weekly digest")
     dig.add_argument("--period", default="daily", choices=["daily", "weekly"])
 
+    # intelligence
+    intel = sub.add_parser(
+        "intelligence",
+        help="Local market, career, company, and historical intelligence",
+    )
+    intel_sub = intel.add_subparsers(dest="intel_cmd", required=True)
+    for cname in ("market", "career", "companies"):
+        p = intel_sub.add_parser(
+            cname, help=f"Run {cname} intelligence over local cache"
+        )
+        p.add_argument("--role", default=None)
+        p.add_argument("--location", default=None)
+        p.add_argument("--country", default=None)
+        if cname == "career":
+            p.add_argument("--profile", default="default")
+        if cname == "market":
+            p.add_argument("--export", default=None)
+            p.add_argument("--format", default="markdown", choices=["markdown", "csv"])
+    snap_p = intel_sub.add_parser(
+        "snapshot", help="Create an idempotent historical snapshot"
+    )
+    snap_p.add_argument("--period", default="daily", choices=["daily", "weekly"])
+    tr_p = intel_sub.add_parser("trends", help="Analyze historical snapshot trends")
+    tr_p.add_argument("--period", default="daily", choices=["daily", "weekly"])
+
     return parser
 
 
@@ -139,6 +164,49 @@ def main(argv: list[str] | None = None) -> int:
     elif args.command == "digest":
         engine = NotificationEngine(store)
         result = engine.generate_digest(period=args.period, emit_to_inbox=True)
+    elif args.command == "intelligence":
+        from career_scout.market_intelligence import (
+            CohortSpec,
+            analyze_career_insights,
+            analyze_company_hiring,
+            analyze_historical_trends,
+            analyze_skill_demand,
+            create_market_snapshot,
+            export_intelligence_report,
+        )
+        from career_scout.models import ResumeProfile
+
+        if args.intel_cmd in ("market", "career", "companies"):
+            spec = CohortSpec(
+                role=args.role, location=args.location, country=args.country
+            )
+            records = store.list_jobs_for_analytics()
+            if args.intel_cmd == "market":
+                result = analyze_skill_demand(records, cohort=spec)
+                if args.export:
+                    from pathlib import Path
+
+                    out_p = export_intelligence_report(
+                        result,
+                        output_path=Path(args.export),
+                        fmt=args.format,
+                        allowed_root=resolve_cache_root(),
+                    )
+                    result["exported_to"] = str(out_p)
+            elif args.intel_cmd == "companies":
+                result = analyze_company_hiring(records, cohort=spec)
+            else:
+                loaded = store.load_profile(args.profile) or store.load_latest_profile()
+                if loaded is None:
+                    result = {"success": False, "error": "No resume profile found."}
+                else:
+                    result = analyze_career_insights(
+                        ResumeProfile.model_validate(loaded[0]), records, cohort=spec
+                    )
+        elif args.intel_cmd == "snapshot":
+            result = create_market_snapshot(store, period_type=args.period)
+        elif args.intel_cmd == "trends":
+            result = analyze_historical_trends(store, period_type=args.period)
 
     print(json.dumps(result, indent=2, default=str))
     return 0

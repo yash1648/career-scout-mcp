@@ -21,7 +21,7 @@ from career_scout.models import (
 @pytest.mark.asyncio
 async def test_mcp_list_tools_annotations_and_no_ctx_in_schema() -> None:
     tools = await server.mcp.list_tools()
-    assert len(tools) == 19
+    assert len(tools) == 23
     for tool in tools:
         props = (tool.input_schema or {}).get("properties", {})
         assert "ctx" not in props, f"{tool.name} leaked ctx into inputSchema"

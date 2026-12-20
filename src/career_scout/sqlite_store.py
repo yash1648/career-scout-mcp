@@ -20,10 +20,15 @@ from career_scout.models import (
     now_utc,
     to_utc,
 )
+from career_scout.skills import (
+    SKILL_FEATURE_VERSION,
+    compute_skill_content_digest,
+    extract_job_skill_features,
+)
 
 logger = logging.getLogger(__name__)
 
-SQLITE_SCHEMA_VERSION = 6
+SQLITE_SCHEMA_VERSION = 8
 
 _SCHEMA_SQL = """
 CREATE TABLE IF NOT EXISTS jobs (
@@ -299,6 +304,34 @@ CREATE TABLE IF NOT EXISTS notification_preferences (
     last_digest_at TEXT,
     updated_at TEXT NOT NULL
 );
+
+CREATE TABLE IF NOT EXISTS market_snapshots (
+    snapshot_id TEXT PRIMARY KEY,
+    period_type TEXT NOT NULL,
+    period_key TEXT NOT NULL,
+    cohort_key TEXT NOT NULL,
+    cohort_json TEXT NOT NULL,
+    source_coverage_json TEXT NOT NULL,
+    total_jobs INTEGER NOT NULL,
+    analyzable_descriptions INTEGER NOT NULL,
+    metrics_json TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    UNIQUE(period_type, period_key, cohort_key)
+);
+
+CREATE INDEX IF NOT EXISTS idx_market_snapshots_lookup ON market_snapshots(cohort_key, period_type, period_key);
+
+CREATE TABLE IF NOT EXISTS job_skill_features (
+    job_key TEXT PRIMARY KEY REFERENCES jobs(key) ON DELETE CASCADE,
+    feature_version TEXT NOT NULL,
+    content_digest TEXT NOT NULL,
+    all_skills_json TEXT NOT NULL,
+    required_skills_json TEXT NOT NULL,
+    preferred_skills_json TEXT NOT NULL,
+    computed_at TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_job_skill_features_ver ON job_skill_features(feature_version);
 """
 
 
@@ -366,6 +399,10 @@ class SqliteStore:
                         self._migrate_v4_to_v5_locked()
                     if version < 6:
                         self._migrate_v5_to_v6_locked()
+                    if version < 7:
+                        self._migrate_v6_to_v7_locked()
+                    if version < 8:
+                        self._migrate_v7_to_v8_locked()
                     self._conn.execute(f"PRAGMA user_version = {SQLITE_SCHEMA_VERSION}")
                     self._conn.execute("COMMIT")
                 except Exception:
@@ -596,6 +633,46 @@ class SqliteStore:
         )
         for stmt in statements:
             self._conn.execute(stmt)
+
+    def _migrate_v6_to_v7_locked(self) -> None:
+        self._conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS market_snapshots (
+                snapshot_id TEXT PRIMARY KEY,
+                period_type TEXT NOT NULL,
+                period_key TEXT NOT NULL,
+                cohort_key TEXT NOT NULL,
+                cohort_json TEXT NOT NULL,
+                source_coverage_json TEXT NOT NULL,
+                total_jobs INTEGER NOT NULL,
+                analyzable_descriptions INTEGER NOT NULL,
+                metrics_json TEXT NOT NULL,
+                created_at TEXT NOT NULL,
+                UNIQUE(period_type, period_key, cohort_key)
+            )
+            """
+        )
+        self._conn.execute(
+            "CREATE INDEX IF NOT EXISTS idx_market_snapshots_lookup ON market_snapshots(cohort_key, period_type, period_key)"
+        )
+
+    def _migrate_v7_to_v8_locked(self) -> None:
+        self._conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS job_skill_features (
+                job_key TEXT PRIMARY KEY REFERENCES jobs(key) ON DELETE CASCADE,
+                feature_version TEXT NOT NULL,
+                content_digest TEXT NOT NULL,
+                all_skills_json TEXT NOT NULL,
+                required_skills_json TEXT NOT NULL,
+                preferred_skills_json TEXT NOT NULL,
+                computed_at TEXT NOT NULL
+            )
+            """
+        )
+        self._conn.execute(
+            "CREATE INDEX IF NOT EXISTS idx_job_skill_features_ver ON job_skill_features(feature_version)"
+        )
 
     def _migrate_v2_to_v3_locked(self) -> None:
         app_cols = {
@@ -887,6 +964,7 @@ class SqliteStore:
                     """,
                     (key, job.canonical_url, ctype, summary, now_iso),
                 )
+            self._upsert_job_skill_features_locked(key, job, now_iso)
             return
 
         # Detect possible repost: new URL matching a previously confirmed-closed listing
@@ -938,6 +1016,89 @@ class SqliteStore:
                 """,
                 (key, job.canonical_url, now_iso),
             )
+        self._upsert_job_skill_features_locked(key, job, now_iso)
+
+    def _upsert_job_skill_features_locked(
+        self, key: str, job: JobPosting | dict[str, Any], now_iso: str
+    ) -> bool:
+        digest = compute_skill_content_digest(job)
+        existing = self._conn.execute(
+            "SELECT feature_version, content_digest FROM job_skill_features WHERE job_key = ?",
+            (key,),
+        ).fetchone()
+        if (
+            existing is not None
+            and existing["feature_version"] == SKILL_FEATURE_VERSION
+            and existing["content_digest"] == digest
+        ):
+            return False
+        digest, all_sk, req_sk, pref_sk = extract_job_skill_features(job)
+        self._conn.execute(
+            """
+            INSERT INTO job_skill_features(
+                job_key, feature_version, content_digest,
+                all_skills_json, required_skills_json, preferred_skills_json, computed_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT(job_key) DO UPDATE SET
+                feature_version = excluded.feature_version,
+                content_digest = excluded.content_digest,
+                all_skills_json = excluded.all_skills_json,
+                required_skills_json = excluded.required_skills_json,
+                preferred_skills_json = excluded.preferred_skills_json,
+                computed_at = excluded.computed_at
+            """,
+            (
+                key,
+                SKILL_FEATURE_VERSION,
+                digest,
+                json.dumps(all_sk),
+                json.dumps(req_sk),
+                json.dumps(pref_sk),
+                now_iso,
+            ),
+        )
+        return True
+
+    def backfill_skill_features(
+        self, *, batch_size: int = 500, max_batches: int = 200
+    ) -> dict[str, int]:
+        """Bounded, resumable backfill of ``job_skill_features`` for uncached or stale rows."""
+        updated = 0
+        batches = 0
+        now_iso = now_utc().isoformat()
+        with self._lock:
+            while batches < max_batches:
+                rows = self._conn.execute(
+                    """
+                    SELECT j.key, j.payload_json
+                    FROM jobs j
+                    LEFT JOIN job_skill_features f ON f.job_key = j.key
+                    WHERE f.job_key IS NULL OR f.feature_version != ?
+                    LIMIT ?
+                    """,
+                    (SKILL_FEATURE_VERSION, max(1, batch_size)),
+                ).fetchall()
+                if not rows:
+                    break
+                batches += 1
+                self._conn.execute("BEGIN")
+                try:
+                    for r in rows:
+                        try:
+                            payload = json.loads(r["payload_json"])
+                        except (TypeError, json.JSONDecodeError):
+                            continue
+                        if self._upsert_job_skill_features_locked(
+                            r["key"], payload, now_iso
+                        ):
+                            updated += 1
+                    self._conn.execute("COMMIT")
+                except Exception:
+                    self._conn.execute("ROLLBACK")
+                    raise
+                if len(rows) < batch_size:
+                    break
+        return {"batches": batches, "updated": updated}
 
     def record_job_verification(
         self,
@@ -2510,6 +2671,150 @@ class SqliteStore:
                 (int(d_en), q_start, q_end, tz, freq, l_dig, now_iso),
             )
         return self.get_notification_preferences()
+
+    def list_jobs_for_analytics(self, *, limit: int = 50000) -> list[dict[str, Any]]:
+        """Read cached jobs + lifecycle metadata + precomputed skill features without mutating state."""
+        with self._lock:
+            rows = self._conn.execute(
+                """
+                SELECT j.key, j.payload_json, j.first_seen_at, j.last_seen_at, j.verify_status,
+                       j.closed_at, j.times_seen, j.possible_repost,
+                       f.feature_version, f.content_digest,
+                       f.all_skills_json, f.required_skills_json, f.preferred_skills_json
+                FROM jobs j
+                LEFT JOIN job_skill_features f ON f.job_key = j.key
+                ORDER BY COALESCE(j.posted_at, j.cached_at) DESC, j.rowid DESC
+                LIMIT ?
+                """,
+                (max(1, limit),),
+            ).fetchall()
+        out: list[dict[str, Any]] = []
+        for r in rows:
+            try:
+                payload = json.loads(r["payload_json"])
+            except (TypeError, json.JSONDecodeError):
+                continue
+            sf: dict[str, Any] | None = None
+            if r["feature_version"] is not None:
+                try:
+                    sf = {
+                        "feature_version": r["feature_version"],
+                        "content_digest": r["content_digest"],
+                        "all_skills": json.loads(r["all_skills_json"] or "[]"),
+                        "required_skills": json.loads(
+                            r["required_skills_json"] or "[]"
+                        ),
+                        "preferred_skills": json.loads(
+                            r["preferred_skills_json"] or "[]"
+                        ),
+                    }
+                except (TypeError, json.JSONDecodeError):
+                    sf = None
+            out.append(
+                {
+                    "key": r["key"],
+                    "payload": payload,
+                    "first_seen_at": r["first_seen_at"],
+                    "last_seen_at": r["last_seen_at"],
+                    "verify_status": r["verify_status"],
+                    "closed_at": r["closed_at"],
+                    "times_seen": int(r["times_seen"] or 1),
+                    "possible_repost": bool(r["possible_repost"] or 0),
+                    "skill_features": sf,
+                }
+            )
+        return out
+
+    def upsert_market_snapshot(
+        self,
+        *,
+        period_type: str,
+        period_key: str,
+        cohort_key: str,
+        cohort: dict[str, Any],
+        source_coverage: list[str],
+        total_jobs: int,
+        analyzable_descriptions: int,
+        metrics: dict[str, Any],
+        created_at: datetime | None = None,
+    ) -> dict[str, Any]:
+        """Idempotently store a market snapshot for ``(period_type, period_key, cohort_key)``."""
+        now_iso = (to_utc(created_at) if created_at else now_utc()).isoformat()
+        snap_id = hashlib.sha256(
+            f"{period_type}:{period_key}:{cohort_key}".encode()
+        ).hexdigest()[:20]
+        with self._lock:
+            self._conn.execute(
+                """
+                INSERT INTO market_snapshots(
+                    snapshot_id, period_type, period_key, cohort_key, cohort_json,
+                    source_coverage_json, total_jobs, analyzable_descriptions,
+                    metrics_json, created_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT(period_type, period_key, cohort_key) DO UPDATE SET
+                    cohort_json = excluded.cohort_json,
+                    source_coverage_json = excluded.source_coverage_json,
+                    total_jobs = excluded.total_jobs,
+                    analyzable_descriptions = excluded.analyzable_descriptions,
+                    metrics_json = excluded.metrics_json,
+                    created_at = excluded.created_at
+                """,
+                (
+                    snap_id,
+                    period_type,
+                    period_key,
+                    cohort_key,
+                    json.dumps(cohort, sort_keys=True),
+                    json.dumps(sorted(set(source_coverage))),
+                    int(total_jobs),
+                    int(analyzable_descriptions),
+                    json.dumps(metrics, sort_keys=True),
+                    now_iso,
+                ),
+            )
+            row = self._conn.execute(
+                "SELECT * FROM market_snapshots WHERE snapshot_id = ?",
+                (snap_id,),
+            ).fetchone()
+        return self._decode_snapshot_row(row) if row is not None else {}
+
+    @staticmethod
+    def _decode_snapshot_row(row: sqlite3.Row) -> dict[str, Any]:
+        d = dict(row)
+        for src_col, dst_col, default in (
+            ("cohort_json", "cohort", {}),
+            ("source_coverage_json", "source_coverage", []),
+            ("metrics_json", "metrics", {}),
+        ):
+            try:
+                d[dst_col] = json.loads(d.pop(src_col) or "null") or default
+            except (TypeError, json.JSONDecodeError):
+                d[dst_col] = default
+        return d
+
+    def list_market_snapshots(
+        self,
+        *,
+        cohort_key: str | None = None,
+        period_type: str | None = None,
+        limit: int = 30,
+    ) -> list[dict[str, Any]]:
+        clauses: list[str] = []
+        params: list[Any] = []
+        if cohort_key:
+            clauses.append("cohort_key = ?")
+            params.append(cohort_key)
+        if period_type:
+            clauses.append("period_type = ?")
+            params.append(period_type)
+        sql = "SELECT * FROM market_snapshots"
+        if clauses:
+            sql += " WHERE " + " AND ".join(clauses)
+        sql += " ORDER BY period_key ASC LIMIT ?"
+        params.append(max(1, limit))
+        with self._lock:
+            rows = self._conn.execute(sql, params).fetchall()
+        return [self._decode_snapshot_row(r) for r in rows]
 
 
 _STORE_LOCK = threading.Lock()
