@@ -216,10 +216,13 @@ _SINGLE_PATTERN = re.compile(
     r"(\d+(?:\.\d+)?)\s*\+?\s*(?:years?|yrs?)\b", re.IGNORECASE
 )
 _EXPLICIT_MINIMUM_PATTERN = re.compile(
-    r"(?:^|[.!?;:\n]\s*|\bexperience\s*[:–-]\s*)"
-    r"(?:requires?|minimum(?: of)?|at least)\s+"
-    r"(\d{1,2}(?:\.\d+)?)\+?\s*(?:years?|yrs?)\b",
+    r"\b(?:requires?|minimum(?: of)?|at least)\s+(\d{1,2}(?:\.\d+)?)"
+    r"(?:\s*(?:-|–|—|\bto\b)\s*(\d{1,2}(?:\.\d+)?))?"
+    r"\+?\s*(?:years?|yrs?)\b",
     re.IGNORECASE,
+)
+_NEGATED_REQUIREMENT = re.compile(
+    r"\b(?:not|no|never)(?:\s+\w+){0,3}\s*$", re.IGNORECASE
 )
 _FRESHER_PATTERN = re.compile(r"\bfresher(s)?\b", re.IGNORECASE)
 _EXPERIENCE_LABEL_PATTERN = re.compile(
@@ -256,10 +259,16 @@ def _parse_band_text(text: str | None) -> ExperienceBand | None:
     """First matching band in one body-text source, or None when it states none."""
     if not text or not text.strip():
         return None
-    if minimum := _EXPLICIT_MINIMUM_PATTERN.search(text.strip()):
-        return ExperienceBand(
-            float(minimum[1]), None, minimum[0].strip(" .;:"), strict_minimum=True
-        )
+    for minimum in _EXPLICIT_MINIMUM_PATTERN.finditer(text):
+        if _NEGATED_REQUIREMENT.search(
+            text[max(0, minimum.start() - 64) : minimum.start()]
+        ):
+            continue
+        low = float(minimum[1])
+        high = float(minimum[2]) if minimum[2] else None
+        if high is not None and low > high:
+            low, high = high, low
+        return ExperienceBand(low, high, minimum[0], strict_minimum=True)
     lines = text.splitlines()
     for needs_label, extractor in (
         (True, _range_from_line),
@@ -292,6 +301,8 @@ def _find_in_lines(
         found = extractor(line)
         if found is not None:
             low, high, raw = found
+            if _NEGATED_REQUIREMENT.search(line[: line.find(raw)]):
+                continue
             return ExperienceBand(low, high, raw)
     return None
 

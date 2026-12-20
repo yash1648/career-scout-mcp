@@ -376,7 +376,7 @@ async def test_mcp_and_cli_enforce_current_eligibility(tmp_path, monkeypatch, ca
     open_job = posting(
         "open",
         "Python Software Engineer",
-        "Develop Django applications. Requires 3+ years.",
+        "Develop Django applications. This role requires 3+ years.",
     )
     closed = posting("closed", "Python Software Engineer", "Build Python APIs.")
     alias = posting("alias", "Python Software Engineer", apply_url=closed.url)
@@ -480,3 +480,20 @@ async def test_mcp_and_cli_enforce_current_eligibility(tmp_path, monkeypatch, ca
     assert main(["semantic", "similar", closed.url]) == 0
     result = json.loads(capfd.readouterr().out)
     assert {row["job_key"] for row in result["results"]}.isdisjoint({"closed", "alias"})
+
+
+@pytest.mark.parametrize(
+    ("description", "minimum", "maximum"),
+    [
+        ("This role requires 3+ years.", 3.0, None),
+        ("Requirements: at least 3 years.", 3.0, None),
+        ("The position requires 3–5 years.", 3.0, 5.0),
+        ("The role does not require 3 years of experience.", None, None),
+    ],
+)
+def test_explicit_minimum_phrasing(description, minimum, maximum):
+    from career_scout.rank import extract_experience_band
+
+    band = extract_experience_band(posting("phrasing", "Python Engineer", description))
+    assert (band.min_years, band.max_years) == (minimum, maximum)
+    assert band.strict_minimum is (minimum is not None)
