@@ -609,9 +609,10 @@ def match_query_to_job(intent: QueryIntent, job: Any) -> bool:
                 pass
             elif not intent.skills:
                 return False
-    elif intent.other_terms:
-        if not all(_boundary_pattern(t).search(full_text) for t in intent.other_terms):
-            return False
+    elif intent.other_terms and not all(
+        _boundary_pattern(t).search(full_text) for t in intent.other_terms
+    ):
+        return False
 
     # If the query had only generic words like "Developer" with no skills/role_phrases/other_terms
     if (
