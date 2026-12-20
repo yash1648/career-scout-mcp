@@ -27,6 +27,8 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
+semantic = ["numpy>=1.26,<3", "onnxruntime>=1.23,<2", "tokenizers>=0.22,<1"]
+
 # Optional adaptive browser stack for opt-in portals (naukri, foundit, bayt, linkedin)
 browser = [
     "scrapling>=0.4.15",
@@ -51,6 +53,9 @@ dev = [
 # Single source of truth for the version: src/career_scout/__init__.py:__version__
 path = "src/career_scout/__init__.py"
 
+[tool.hatch.build]
+exclude = ["**/*.onnx", "**/*.safetensors", "**/*.db", "**/*.db-*", "**/*.sqlite", "**/*.sqlite3"]
+
 [tool.hatch.build.targets.wheel]
 # hatchling infers the package name from [project].name (career_scout_mcp), which
 # does not match this import name, so the package dir is declared explicitly.
@@ -62,7 +67,7 @@ exclude = ["/benchmarks", "/docs/RELEASE-HARDENING-v0.3.0.md"]
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 asyncio_mode = "auto"
-markers = ["e2e: marks tests as end-to-end integration tests"]
+markers = ["e2e: marks tests as end-to-end integration tests", "actual_model: requires explicitly prepared ONNX assets"]
 
 [tool.ruff.lint.flake8-bugbear]
 # MCPServer.tool inspects pydantic.Field() defaults to build JSON schemas.

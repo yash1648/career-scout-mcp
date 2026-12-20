@@ -4,6 +4,13 @@ All notable changes to `career-scout-mcp` are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.7.0] - 2026-12-20
+
+- Added optional CPU ONNX semantic retrieval, an explicit model preparation command, and a resumable SQLite v9 job embedding index.
+- Added local lexical, semantic and hybrid search, similar-job discovery, profile evidence and per-result ranking explanations. Existing MCP schemas and search defaults are preserved.
+- Indexed closed-job repost checks, reduced feature extraction work, and streamed analytical reads.
+- Added frozen retrieval judgments, performance benchmarks and tests for migrations, offline inference, failure handling and eligibility.
+
 ## [0.6.0] - 2026-12-20
 
 ### Added

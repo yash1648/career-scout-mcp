@@ -177,43 +177,50 @@ def normalize_company_identity(company: str | None) -> str:
     return cleaned or "unknown_company"
 
 
+CohortData = tuple[list[JobPosting], dict[str, dict[str, Any]], dict[str, Any]]
+
+
 def filter_cohort_jobs(
     records: Iterable[dict[str, Any] | JobPosting],
     cohort: CohortSpec | None = None,
-) -> tuple[list[JobPosting], dict[str, dict[str, Any]], dict[str, Any]]:
+) -> CohortData:
     """Deduplicate and filter job records into an analytical cohort with metadata."""
     spec = cohort or CohortSpec()
-    raw_jobs: list[JobPosting] = []
     meta_by_url: dict[str, dict[str, Any]] = {}
 
-    for rec in records:
-        if isinstance(rec, JobPosting):
-            job = rec
-            meta = {}
-        else:
-            job = JobPosting.model_validate(rec["payload"])
-            meta = {
-                k: rec.get(k)
-                for k in (
-                    "first_seen_at",
-                    "last_seen_at",
-                    "verify_status",
-                    "closed_at",
-                    "times_seen",
-                    "possible_repost",
-                    "skill_features",
-                )
-            }
-        # Observation window check (prevents future leakage into historical snapshots)
-        obs_dt = parse_posted_at(meta.get("first_seen_at")) or job.posted_at
-        if spec.since and obs_dt and to_utc(obs_dt) < to_utc(spec.since):
-            continue
-        if spec.until and obs_dt and to_utc(obs_dt) > to_utc(spec.until):
-            continue
-        raw_jobs.append(job)
-        meta_by_url.setdefault(job.canonical_url, meta)
+    def observed_jobs():
+        for rec in records:
+            if isinstance(rec, JobPosting):
+                job = rec
+                meta = {}
+            else:
+                job = JobPosting.model_validate(rec["payload"])
+                meta = {
+                    k: rec.get(k)
+                    for k in (
+                        "first_seen_at",
+                        "last_seen_at",
+                        "verify_status",
+                        "closed_at",
+                        "times_seen",
+                        "possible_repost",
+                        "skill_features",
+                    )
+                }
+            # Observation window check (prevents future leakage into historical snapshots)
+            obs_dt = (
+                (parse_posted_at(meta.get("first_seen_at")) or job.posted_at)
+                if spec.since or spec.until
+                else None
+            )
+            if spec.since and obs_dt and to_utc(obs_dt) < to_utc(spec.since):
+                continue
+            if spec.until and obs_dt and to_utc(obs_dt) > to_utc(spec.until):
+                continue
+            meta_by_url.setdefault(job.canonical_url, meta)
+            yield job
 
-    deduped, dup_collapsed = deduplicate_jobs(raw_jobs)
+    deduped, dup_collapsed = deduplicate_jobs(observed_jobs())
     role_intent = (
         parse_query_intent(spec.role) if spec.role and spec.role.strip() else None
     )
@@ -300,7 +307,7 @@ def _analyze_skill_demand_core(
     *,
     top_n: int = 20,
     historical_snapshots: list[dict[str, Any]] | None = None,
-) -> tuple[dict[str, Any], list[set[str]]]:
+) -> tuple[dict[str, Any], Counter[frozenset[str]]]:
     total = len(jobs)
     analyzable = cohort_meta["analyzable_descriptions"]
 
@@ -308,22 +315,22 @@ def _analyze_skill_demand_core(
     required_counts: Counter[str] = Counter()
     preferred_counts: Counter[str] = Counter()
     co_counts: Counter[tuple[str, str]] = Counter()
-    job_skill_sets: list[set[str]] = []
+    job_skill_sets: Counter[frozenset[str]] = Counter()
 
     for job in jobs:
         sk, req_list, pref_list = _resolve_job_skills(
             job, meta_by_url.get(job.canonical_url)
         )
-        job_skill_sets.append(sk)
+        job_skill_sets[frozenset(sk)] += 1
         for s in sk:
             skill_counts[s] += 1
         for req_s in req_list:
             required_counts[req_s] += 1
         for pref_s in pref_list:
             preferred_counts[pref_s] += 1
-        if len(sk) > 1:
-            for a, b in combinations(sorted(sk), 2):
-                co_counts[(a, b)] += 1
+    for skills, count in job_skill_sets.items():
+        for a, b in combinations(sorted(skills), 2):
+            co_counts[(a, b)] += count
 
     denom = analyzable if analyzable > 0 else total
     top_skills = [
@@ -347,7 +354,7 @@ def _analyze_skill_demand_core(
     stacks = []
     for stack_name, req_set in _COMMON_STACKS:
         req = {canonicalize_skill(x) for x in req_set}
-        matches = sum(1 for js in job_skill_sets if req.issubset(js))
+        matches = sum(count for js, count in job_skill_sets.items() if req.issubset(js))
         if matches > 0:
             stacks.append(
                 {"stack": stack_name, "skills": sorted(req), "count": matches}
@@ -392,11 +399,12 @@ def analyze_skill_demand(
     records: Iterable[dict[str, Any] | JobPosting],
     *,
     cohort: CohortSpec | None = None,
+    _prepared: CohortData | None = None,
     top_n: int = 20,
     historical_snapshots: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     """Compute canonical skill frequencies, required/preferred splits, co-occurrence, and stacks."""
-    jobs, meta_by_url, cohort_meta = filter_cohort_jobs(records, cohort)
+    jobs, meta_by_url, cohort_meta = _prepared or filter_cohort_jobs(records, cohort)
     result, _ = _analyze_skill_demand_core(
         jobs,
         meta_by_url,
@@ -412,10 +420,11 @@ def analyze_career_insights(
     records: Iterable[dict[str, Any] | JobPosting],
     *,
     cohort: CohortSpec | None = None,
+    _prepared: CohortData | None = None,
     top_n: int = 10,
 ) -> dict[str, Any]:
     """Compute evidence-based candidate skill coverage, learning priorities, and what-if simulations."""
-    jobs, meta_by_url, cohort_meta = filter_cohort_jobs(records, cohort)
+    jobs, meta_by_url, cohort_meta = _prepared or filter_cohort_jobs(records, cohort)
     demand, all_job_skills = _analyze_skill_demand_core(
         jobs, meta_by_url, cohort_meta, top_n=50
     )
@@ -426,7 +435,7 @@ def analyze_career_insights(
         unknown_profile_fields.append("skills")
     if profile.years_experience is None:
         unknown_profile_fields.append("years_experience")
-    if not profile.locations and not profile.preferred_locations:
+    if not profile.locations:
         unknown_profile_fields.append("location")
 
     top_demand_map = {item["skill"]: item for item in demand["top_skills"]}
@@ -450,14 +459,12 @@ def analyze_career_insights(
     ]
 
     # What-if skill-match simulation: count jobs where candidate matches >= 50% of job's extracted skills
-    job_skills_list = [js for js in all_job_skills if js]
-
     def _matched_job_count(skill_set: set[str]) -> int:
-        cnt = 0
-        for js in job_skills_list:
-            if len(js & skill_set) / len(js) >= 0.5:
-                cnt += 1
-        return cnt
+        return sum(
+            count
+            for js, count in all_job_skills.items()
+            if js and len(js & skill_set) / len(js) >= 0.5
+        )
 
     baseline_matched_jobs = _matched_job_count(cand_skills)
     simulations = []
@@ -597,10 +604,11 @@ def analyze_geo_and_role_distribution(
     records: Iterable[dict[str, Any] | JobPosting],
     *,
     cohort: CohortSpec | None = None,
+    _prepared: CohortData | None = None,
     profile: ResumeProfile | None = None,
 ) -> dict[str, Any]:
     """Summarize geographic, India-specific, work-mode, seniority, and eligibility distributions."""
-    jobs, _meta, cohort_meta = filter_cohort_jobs(records, cohort)
+    jobs, _meta, cohort_meta = _prepared or filter_cohort_jobs(records, cohort)
     countries: Counter[str] = Counter()
     india_cities: Counter[str] = Counter()
     work_modes: Counter[str] = Counter()
@@ -674,7 +682,7 @@ def create_market_snapshot(
         until=spec.until or now_dt,
     )
     store.backfill_skill_features()
-    records = store.list_jobs_for_analytics()
+    records = store.iter_jobs_for_analytics()
     jobs, meta_by_url, cohort_meta = filter_cohort_jobs(records, bounded_spec)
     demand, _ = _analyze_skill_demand_core(jobs, meta_by_url, cohort_meta, top_n=25)
     geo = analyze_geo_and_role_distribution(jobs, cohort=None)

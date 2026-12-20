@@ -42,7 +42,7 @@ def _norm_text(raw: str | None) -> str:
 
 
 def _location_bucket(job: JobPosting) -> str:
-    locs = [_norm_text(loc) for loc in job.locations if _norm_text(loc)]
+    locs = [norm for loc in job.locations if (norm := _norm_text(loc))]
     if job.is_remote or any("remote" in loc for loc in locs):
         return "remote"
     if not locs:
@@ -120,7 +120,7 @@ def deduplicate_jobs(jobs: Iterable[JobPosting]) -> tuple[list[JobPosting], int]
     collapsed = 0
 
     for job in jobs:
-        canon_url = canonicalize_url(job.url)
+        canon_url = job.canonical_url
         if not canon_url:
             continue
         canon_apply = canonicalize_url(job.apply_url) if job.apply_url else None

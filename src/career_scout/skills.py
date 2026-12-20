@@ -149,7 +149,15 @@ _R_TECH_CONTEXT_RE = re.compile(
 )
 
 
-def skill_present_in_text(text: str, skill: str) -> bool:
+_ALIASES_BY_SKILL = {
+    skill: tuple(alias for alias, target in SKILL_ALIASES.items() if target == skill)
+    for skill in set(SKILL_ALIASES.values())
+}
+
+
+def skill_present_in_text(
+    text: str, skill: str, *, _ascii_lower: str | None = None
+) -> bool:
     """True when ``skill`` (or any of its aliases) appears with strict word boundaries."""
     if not text:
         return False
@@ -162,11 +170,13 @@ def skill_present_in_text(text: str, skill: str) -> bool:
     if canon == "r":
         return bool(_R_TECH_CONTEXT_RE.search(text))
 
-    candidates = [
-        canon,
-        *(alias for alias, target in SKILL_ALIASES.items() if target == canon),
-    ]
-    for candidate in candidates:
+    for candidate in (canon, *_ALIASES_BY_SKILL.get(canon, ())):
+        if (
+            _ascii_lower is not None
+            and candidate.isascii()
+            and candidate not in _ascii_lower
+        ):
+            continue
         pat = _TERM_PATTERNS.get(candidate) or _boundary_pattern(candidate)
         if pat.search(text):
             return True
@@ -182,9 +192,12 @@ def extract_skills_from_text(text: str, extra_skills: Iterable[str] = ()) -> lis
             [*CANONICAL_SKILLS, *(canonicalize_skill(s) for s in extra_skills if s)]
         )
     )
+    # For ASCII inputs a literal miss also rules out the boundary regex.
+    # Unicode uses the regex directly to preserve its case-insensitive behavior.
+    ascii_lower = text.lower() if text.isascii() else None
     found: list[str] = []
     for skill in vocab:
-        if skill_present_in_text(text, skill):
+        if skill_present_in_text(text, skill, _ascii_lower=ascii_lower):
             found.append(skill)
     return found
 
@@ -694,7 +707,15 @@ def compute_skill_content_digest(job: Any) -> str:
     return hashlib.sha256(blob.encode()).hexdigest()[:24]
 
 
-def extract_job_skill_features(job: Any) -> tuple[str, list[str], list[str], list[str]]:
+@lru_cache(maxsize=256)
+def _cached_description_skills(text: str) -> tuple[tuple[str, ...], tuple[str, ...]]:
+    required, preferred = categorize_jd_skills(text)
+    return tuple(required), tuple(preferred)
+
+
+def extract_job_skill_features(
+    job: Any, *, digest: str | None = None
+) -> tuple[str, list[str], list[str], list[str]]:
     """Extract ``(content_digest, all_skills, required_skills, preferred_skills)`` canonically."""
     if isinstance(job, Mapping):
         title = str(job.get("title") or "")
@@ -720,7 +741,11 @@ def extract_job_skill_features(job: Any) -> tuple[str, list[str], list[str], lis
     req_set: set[str] = set()
     pref_set: set[str] = set()
     if desc and desc.strip():
-        req_list, pref_list = categorize_jd_skills(desc)
+        req_list, pref_list = (
+            _cached_description_skills(desc)
+            if len(desc) <= 4096
+            else categorize_jd_skills(desc)
+        )
         for s in req_list:
             c = canonicalize_skill(s)
             if c:
@@ -730,5 +755,9 @@ def extract_job_skill_features(job: Any) -> tuple[str, list[str], list[str], lis
             if c:
                 pref_set.add(c)
 
-    digest = compute_skill_content_digest(job)
-    return digest, sorted(found), sorted(req_set), sorted(pref_set)
+    return (
+        digest or compute_skill_content_digest(job),
+        sorted(found),
+        sorted(req_set),
+        sorted(pref_set),
+    )

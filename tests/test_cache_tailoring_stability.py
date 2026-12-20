@@ -250,7 +250,7 @@ async def test_seen_urls_write_does_not_follow_symlink(monkeypatch, tmp_path):
 
 async def test_tool_annotations_match_write_behavior():
     tools = {tool.name: tool for tool in await server.mcp.list_tools()}
-    assert len(tools) == 23
+    assert len(tools) == 27
     for name in (
         "parse_resume_tool",
         "search_jobs",

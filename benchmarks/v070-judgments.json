@@ -1,0 +1,62 @@
+{
+  "protocol": "Author-assessed before any model retrieval. Grade 2 is direct role/level fit, grade 1 is adjacent but plausible, omitted means grade 0. Closed or known incompatible posts receive zero utility. Unknown eligibility remains eligible for relevance credit only when labeled review-required. Dev and holdout query lists are disjoint. Measure precision at 5/10/20 under returned and fixed denominators, recall at 5/10/20 on this closed corpus, nDCG at 10, MRR, complete relevant shortlists at 20, hard violations, unknown tier errors, off-domain dense results and warm wall latency. Treat absent or mismatched retrieval modes as failures. No post-holdout tuning.",
+  "default_location": "Bengaluru, India",
+  "jobs": {
+    "intern-api": ["Software Engineer Intern", "University placement to build and test Python REST APIs with PostgreSQL.", "internship"],
+    "intern-ui": ["Software Development Co-op", "Student internship building React web interfaces and TypeScript integration tests.", "internship"],
+    "intern-auth": ["Python Backend Intern", "Develop web services. Must be authorized to work without sponsorship.", "internship", "Remote worldwide"],
+    "intern-canada": ["Software Engineer Intern", "Build Python application APIs and integration tests. Canada only.", "internship", "Canada Only"],
+    "intern-except": ["Backend Developer Intern", "Python web services. Remote worldwide except India.", "internship", "Remote worldwide"],
+    "intern-closed": ["Python Software Engineering Intern", "Build Python REST APIs at an internship.", "internship"],
+    "intern-sales": ["Go-to-Market Intern", "Prepare sales materials and organize events. No software development duties.", "internship"],
+    "intern-grid": ["Engineering Internship — Grid Design", "Review electrical diagrams and substation protection systems. No programming duties.", "internship"],
+    "grad-java": ["Graduate Software Developer", "Entry-level Java and Spring Boot services for new graduates. No experience required.", "full-time"],
+    "grad-py": ["Associate Application Developer", "Recent graduates maintain Python Django applications and write automated tests. Freshers welcome.", "full-time"],
+    "grad-support": ["Graduate Customer Support Associate", "Respond to software subscribers and route tickets. No development.", "full-time"],
+    "backend-py": ["Backend Engineer — Python", "Design REST APIs, Django web services, PostgreSQL schemas. Requires 4+ years.", "full-time"],
+    "backend-go": ["Go API Engineer", "Build backend microservices in Go with gRPC and PostgreSQL. Requires 4+ years.", "full-time"],
+    "fullstack": ["Full Stack Engineer", "Own React interfaces, TypeScript, Python APIs and PostgreSQL. Requires 4+ years.", "full-time"],
+    "fullstack-java": ["Full Stack Java Developer", "Build Angular interfaces and Spring Boot REST APIs. Requires 3+ years.", "full-time"],
+    "manager": ["Senior Software Engineering Manager", "Lead developer performance reviews. Requires 12+ years.", "full-time"],
+    "remote-py": ["Python Software Engineer", "Develop Django backend applications. Remote worldwide. Requires 3+ years.", "full-time", "Remote worldwide"],
+    "remote-unknown": ["Backend Software Engineer", "Implement Flask APIs in Python. Remote. Requires 3+ years.", "full-time", "Remote"],
+    "remote-us": ["Python Engineer", "Build backend web services. US only. Requires 3+ years.", "full-time", "USA Only"],
+    "remote-contract": ["Contract Python Engineer", "Short-term freelance project to develop Flask APIs. Worldwide.", "contract", "Remote worldwide"],
+    "devops": ["DevOps Engineer", "Operate Kubernetes, Terraform, cloud infrastructure and CI/CD delivery pipelines.", "full-time"],
+    "sre": ["Site Reliability Engineer", "Build infrastructure as code with Terraform and Kubernetes. Improve uptime, observability and deployment automation.", "full-time"],
+    "devops-sales": ["Cloud Infrastructure Sales Representative", "Sell cloud software and prospect enterprise accounts. No operational responsibility.", "full-time"],
+    "data": ["Data Engineer", "Build Python and SQL ETL pipelines. Orchestrate Spark transformations and warehouse ingestion.", "full-time"],
+    "analytics": ["Analytics Engineer", "Model warehouse data with dbt and SQL. Transform and test data for reporting.", "full-time"],
+    "ml": ["Machine Learning Engineer", "Train and deploy models using PyTorch and Python. Own feature serving and drift detection.", "full-time"],
+    "analyst": ["Business Analyst", "Collect spreadsheet metrics and coordinate stakeholder requirements. No pipeline engineering.", "full-time"],
+    "go-support": ["Operations Support Specialist", "Help teams go live and go through the initial ticket triage process.", "full-time"],
+    "dotnet": ["C# Backend Developer", "Build .NET HTTP APIs for a workflow product.", "full-time"],
+    "cpp": ["Embedded C++ Engineer", "Write C++ firmware and maintain real-time drivers.", "full-time"]
+  },
+  "closed": ["intern-closed"],
+  "profiles": {
+    "intern": {"titles":["Software Engineer Intern"], "skills":["Python","React"], "years_experience":0, "seniority_band":"intern", "locations":["Bengaluru, India"]},
+    "grad": {"titles":["Software Developer"], "skills":["Java","Python"], "years_experience":0, "seniority_band":"early_career", "locations":["Bengaluru, India"]},
+    "backend": {"titles":["Backend Engineer"], "skills":["Python","Go","PostgreSQL"], "years_experience":5, "seniority_band":"mid", "locations":["Bengaluru, India"]},
+    "fullstack": {"titles":["Full Stack Developer"], "skills":["React","Angular","Java","Python"], "years_experience":5, "seniority_band":"mid", "locations":["Bengaluru, India"]},
+    "infra": {"titles":["DevOps Engineer"], "skills":["Terraform","Kubernetes"], "years_experience":5, "seniority_band":"mid", "locations":["Bengaluru, India"]},
+    "data": {"titles":["Data Engineer"], "skills":["Python","SQL","Spark"], "years_experience":5, "seniority_band":"mid", "locations":["Bengaluru, India"]}
+  },
+  "dev": [
+    {"query":"Software Engineering Intern", "profile":"intern", "role":"intern", "kind":"exact", "grades":{"intern-api":2,"intern-ui":2,"intern-auth":2}, "hard":["intern-canada","intern-except","intern-closed","manager"], "unknown":["intern-auth"]},
+    {"query":"DevOps Kubernetes", "profile":"infra", "role":"infra", "kind":"exact", "grades":{"devops":2,"sre":2}},
+    {"query":"Data Engineer SQL", "profile":"data", "role":"data", "kind":"exact", "grades":{"data":2,"analytics":1}}
+  ],
+  "holdout": [
+    {"query":"student summer placement building web applications", "profile":"intern", "role":"intern", "kind":"paraphrase", "constraints":{"employment_type":"internship"}, "grades":{"intern-api":2,"intern-ui":2,"intern-auth":2}, "hard":["intern-canada","intern-except","intern-closed","manager","backend-py"], "unknown":["intern-auth"]},
+    {"query":"graduate software developer", "profile":"grad", "role":"fresher", "kind":"exact", "grades":{"grad-java":2,"grad-py":2}, "hard":["manager","backend-py","backend-go","fullstack","remote-py"]},
+    {"query":"new graduates writing server applications", "profile":"grad", "role":"fresher", "kind":"paraphrase", "grades":{"grad-java":2,"grad-py":2}, "hard":["manager","backend-py","backend-go","fullstack","remote-py"]},
+    {"query":"Python backend", "profile":"backend", "role":"backend", "kind":"exact", "grades":{"backend-py":2,"remote-py":2,"remote-unknown":2,"remote-contract":2,"fullstack":1}, "hard":["manager","remote-us"], "unknown":["remote-unknown"]},
+    {"query":"Own browser interfaces as well as server endpoints", "profile":"fullstack", "role":"fullstack", "kind":"paraphrase", "grades":{"fullstack":2,"fullstack-java":2}, "hard":["manager"]},
+    {"query":"Python developer", "profile":"backend", "role":"remote", "kind":"exact", "constraints":{"remote_only":true,"employment_type":"full-time"}, "grades":{"remote-py":2,"remote-unknown":2}, "hard":["remote-us","remote-contract","backend-py","fullstack","intern-auth"], "unknown":["remote-unknown"]},
+    {"query":"keep cloud services running and automate releases", "profile":"infra", "role":"infra", "kind":"paraphrase", "grades":{"devops":2,"sre":2}},
+    {"query":"move and transform data into warehouses", "profile":"data", "role":"data", "kind":"paraphrase", "grades":{"data":2,"analytics":2}},
+    {"query":"machine learning PyTorch", "profile":"data", "role":"ml", "kind":"exact", "grades":{"ml":2}},
+    {"query":"Go backend", "profile":"backend", "role":"ambiguous", "kind":"exact", "grades":{"backend-go":2}, "hard":["manager"]}
+  ]
+}

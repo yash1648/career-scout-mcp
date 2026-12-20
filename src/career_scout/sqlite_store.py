@@ -8,10 +8,13 @@ import logging
 import os
 import sqlite3
 import threading
-from contextlib import suppress
+from collections.abc import Iterable, Iterator
+from contextlib import closing, suppress
 from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any
+
+from pydantic import ValidationError
 
 from career_scout.models import (
     JobPosting,
@@ -28,7 +31,34 @@ from career_scout.skills import (
 
 logger = logging.getLogger(__name__)
 
-SQLITE_SCHEMA_VERSION = 8
+SQLITE_SCHEMA_VERSION = 9
+
+_REPOST_INDEX_SQL = """
+CREATE INDEX IF NOT EXISTS idx_jobs_closed_identity
+ON jobs(source, lower(company), lower(title)) WHERE closed_at IS NOT NULL
+"""
+
+_SEMANTIC_SCHEMA = (
+    """CREATE TABLE IF NOT EXISTS job_embeddings (
+        job_key TEXT PRIMARY KEY REFERENCES jobs(key) ON DELETE CASCADE,
+        index_id TEXT NOT NULL,
+        content_digest TEXT NOT NULL,
+        vector BLOB NOT NULL CHECK(typeof(vector) = 'blob' AND length(vector) = 1536)
+    )""",
+    """CREATE TABLE IF NOT EXISTS embedding_generation (
+        id INTEGER PRIMARY KEY CHECK(id = 1),
+        epoch INTEGER NOT NULL
+    )""",
+    "INSERT OR IGNORE INTO embedding_generation VALUES (1, 0)",
+    """CREATE TRIGGER IF NOT EXISTS jobs_embeddings_invalidate
+    AFTER UPDATE OF title, description ON jobs
+    WHEN old.title IS NOT new.title OR old.description IS NOT new.description
+    BEGIN
+        DELETE FROM job_embeddings WHERE job_key = new.key;
+    END""",
+    "CREATE INDEX IF NOT EXISTS idx_jobs_analytics ON jobs(COALESCE(posted_at, cached_at))",
+    _REPOST_INDEX_SQL,
+)
 
 _SCHEMA_SQL = """
 CREATE TABLE IF NOT EXISTS jobs (
@@ -357,7 +387,13 @@ def _restrict_permissions(db_path: Path) -> None:
 class SqliteStore:
     """Thread-safe SQLite (WAL + FTS5) store with idempotent legacy JSON import."""
 
-    def __init__(self, db_path: Path, *, legacy_root: Path | None = None) -> None:
+    def __init__(
+        self,
+        db_path: Path,
+        *,
+        legacy_root: Path | None = None,
+        import_legacy: bool = True,
+    ) -> None:
         self.db_path = db_path
         self.legacy_root = legacy_root or db_path.parent
         self._lock = threading.Lock()
@@ -369,12 +405,12 @@ class SqliteStore:
         )
         self._conn.row_factory = sqlite3.Row
         try:
-            self._init_db()
+            self._init_db(import_legacy=import_legacy)
         except Exception:
             self._conn.close()
             raise
 
-    def _init_db(self) -> None:
+    def _init_db(self, *, import_legacy: bool) -> None:
         with self._lock:
             self._conn.execute("PRAGMA journal_mode=WAL")
             self._conn.execute("PRAGMA synchronous=NORMAL")
@@ -383,8 +419,15 @@ class SqliteStore:
 
             version = self._conn.execute("PRAGMA user_version").fetchone()[0]
             if version == 0:
-                self._conn.executescript(_SCHEMA_SQL)
-                self._conn.execute(f"PRAGMA user_version = {SQLITE_SCHEMA_VERSION}")
+                try:
+                    self._conn.executescript("BEGIN IMMEDIATE; " + _SCHEMA_SQL)
+                    self._migrate_v8_to_v9_locked()
+                    self._conn.execute(f"PRAGMA user_version = {SQLITE_SCHEMA_VERSION}")
+                    self._conn.execute("COMMIT")
+                except Exception:
+                    if self._conn.in_transaction:
+                        self._conn.execute("ROLLBACK")
+                    raise
             elif version < SQLITE_SCHEMA_VERSION:
                 self._conn.execute("BEGIN IMMEDIATE")
                 try:
@@ -403,14 +446,21 @@ class SqliteStore:
                         self._migrate_v6_to_v7_locked()
                     if version < 8:
                         self._migrate_v7_to_v8_locked()
+                    if version < 9:
+                        self._migrate_v8_to_v9_locked()
                     self._conn.execute(f"PRAGMA user_version = {SQLITE_SCHEMA_VERSION}")
                     self._conn.execute("COMMIT")
                 except Exception:
                     self._conn.execute("ROLLBACK")
                     raise
 
-            self._migrate_legacy_json_locked()
+            if import_legacy:
+                self._migrate_legacy_json_locked()
             _restrict_permissions(self.db_path)
+
+    def _migrate_v8_to_v9_locked(self) -> None:
+        for statement in _SEMANTIC_SCHEMA:
+            self._conn.execute(statement)
 
     def _migrate_v3_to_v4_locked(self) -> None:
         job_cols = {
@@ -1032,7 +1082,7 @@ class SqliteStore:
             and existing["content_digest"] == digest
         ):
             return False
-        digest, all_sk, req_sk, pref_sk = extract_job_skill_features(job)
+        _, all_sk, req_sk, pref_sk = extract_job_skill_features(job, digest=digest)
         self._conn.execute(
             """
             INSERT INTO job_skill_features(
@@ -1548,17 +1598,25 @@ class SqliteStore:
     ) -> list[Path]:
         if not items:
             return []
+        return [self.db_path] * self.save_job_items(items, cached_at=cached_at)
+
+    def save_job_items(
+        self, items: Iterable[tuple[str, JobPosting]], *, cached_at: datetime
+    ) -> int:
+        """Persist one atomic batch while consuming its input once."""
+        count = 0
         with self._lock:
             self._conn.execute("BEGIN")
             try:
                 for key, job in items:
                     self._upsert_job_locked(key, job, cached_at)
+                    count += 1
                 self._conn.execute("COMMIT")
             except Exception:
                 self._conn.execute("ROLLBACK")
                 raise
             _restrict_permissions(self.db_path)
-        return [self.db_path] * len(items)
+        return count
 
     def load_job(self, key: str) -> tuple[dict[str, Any], datetime] | None:
         with self._lock:
@@ -1598,6 +1656,26 @@ class SqliteStore:
             for r in rows
         ]
 
+    @staticmethod
+    def closed_urls(conn: sqlite3.Connection, urls: Iterable[str]) -> set[str]:
+        """Return confirmed closures for a bounded batch of listing identities."""
+        keys = sorted(set(filter(None, urls)))
+        closed: set[str] = set()
+        for i in range(0, len(keys), 500):
+            block = keys[i : i + 500]
+            placeholders = ",".join("?" for _ in block)
+            rows = conn.execute(
+                f"""SELECT canonical_url FROM jobs WHERE canonical_url IN ({placeholders})
+                AND (closed_at IS NOT NULL OR verify_status = 'confirmed_closed')""",
+                block,
+            )
+            closed.update(row[0] for row in rows)
+        return closed
+
+    def confirmed_closed_urls(self, urls: Iterable[str]) -> set[str]:
+        with self._lock:
+            return self.closed_urls(self._conn, urls)
+
     def search_jobs_fts(
         self, query: str, *, limit: int = 50, offset: int = 0, max_scan: int = 500
     ) -> list[dict[str, Any]]:
@@ -1607,6 +1685,29 @@ class SqliteStore:
         ``skills.match_query_to_job`` post-filtering, and then applies ``offset`` and
         ``limit`` pagination so irrelevant FTS5 token collisions never truncate pages.
         """
+        with self._lock:
+            return [
+                payload
+                for _, payload in self.search_job_rows_fts(
+                    self._conn,
+                    query,
+                    limit=limit,
+                    offset=offset,
+                    max_scan=max_scan,
+                    exclude_closed=True,
+                )
+            ]
+
+    @staticmethod
+    def search_job_rows_fts(
+        conn: sqlite3.Connection,
+        query: str,
+        *,
+        limit: int = 50,
+        offset: int = 0,
+        max_scan: int = 500,
+        exclude_closed: bool = False,
+    ) -> list[tuple[str, dict[str, Any]]]:
         import re
 
         from career_scout.skills import match_query_to_job, parse_query_intent
@@ -1653,33 +1754,56 @@ class SqliteStore:
                     + ")"
                 )
         fts_expr = " AND ".join(expressions)
-        with self._lock:
-            if fts_expr:
-                rows = self._conn.execute(
-                    """
-                    SELECT j.payload_json
-                    FROM jobs_fts f
-                    JOIN jobs j ON j.rowid = f.rowid
-                    WHERE jobs_fts MATCH ?
-                    ORDER BY bm25(jobs_fts), j.rowid
-                    LIMIT ?
-                    """,
-                    (fts_expr, scan_limit),
-                ).fetchall()
-            else:
-                rows = self._conn.execute(
-                    "SELECT payload_json FROM jobs ORDER BY cached_at DESC, rowid LIMIT ?",
-                    (scan_limit,),
-                ).fetchall()
+        if fts_expr:
+            rows = conn.execute(
+                """
+                SELECT j.key, j.payload_json
+                FROM jobs_fts f
+                JOIN jobs j ON j.rowid = f.rowid
+                WHERE jobs_fts MATCH ?
+                ORDER BY bm25(jobs_fts), j.rowid
+                LIMIT ?
+                """,
+                (fts_expr, scan_limit),
+            ).fetchall()
+        else:
+            rows = conn.execute(
+                "SELECT key, payload_json FROM jobs ORDER BY cached_at DESC, rowid LIMIT ?",
+                (scan_limit,),
+            ).fetchall()
 
-        filtered: list[dict[str, Any]] = []
-        for row in rows:
-            payload = json.loads(row["payload_json"])
-            if match_query_to_job(intent, payload):
-                filtered.append(payload)
-
+        filtered: list[tuple[str, dict[str, Any]]] = []
         start = max(0, offset)
-        return filtered[start : start + max(0, limit)]
+        for offset_in_rows in range(0, len(rows), 32):
+            block = rows[offset_in_rows : offset_in_rows + 32]
+            decoded = [(row["key"], json.loads(row["payload_json"])) for row in block]
+            if exclude_closed:
+                identities = [
+                    {
+                        canonicalize_url(url)
+                        for url in (
+                            payload.get("url"),
+                            payload.get("apply_url"),
+                            *(payload.get("duplicate_urls") or ()),
+                        )
+                        if isinstance(url, str)
+                    }
+                    for _, payload in decoded
+                ]
+                closed = SqliteStore.closed_urls(
+                    conn, (url for urls in identities for url in urls)
+                )
+                decoded = [
+                    item
+                    for item, urls in zip(decoded, identities, strict=True)
+                    if not urls & closed
+                ]
+            for key, payload in decoded:
+                if match_query_to_job(intent, payload):
+                    filtered.append((key, payload))
+                    if len(filtered) == start + limit:
+                        return filtered[start:]
+        return filtered[start : start + limit]
 
     def delete_job(self, key: str) -> bool:
         with self._lock:
@@ -2673,29 +2797,61 @@ class SqliteStore:
         return self.get_notification_preferences()
 
     def list_jobs_for_analytics(self, *, limit: int = 50000) -> list[dict[str, Any]]:
-        """Read cached jobs + lifecycle metadata + precomputed skill features without mutating state."""
-        with self._lock:
-            rows = self._conn.execute(
-                """
-                SELECT j.key, j.payload_json, j.first_seen_at, j.last_seen_at, j.verify_status,
-                       j.closed_at, j.times_seen, j.possible_repost,
-                       f.feature_version, f.content_digest,
-                       f.all_skills_json, f.required_skills_json, f.preferred_skills_json
-                FROM jobs j
-                LEFT JOIN job_skill_features f ON f.job_key = j.key
+        """Materialize analytical records for callers that need repeated passes."""
+        return list(self.iter_jobs_for_analytics(limit=limit, validate_jobs=False))
+
+    def iter_jobs_for_analytics(
+        self,
+        *,
+        limit: int = 50000,
+        include_skills: bool = True,
+        validate_jobs: bool = True,
+    ) -> Iterator[dict[str, Any]]:
+        """Read a consistent WAL snapshot while decoding one record at a time."""
+        columns = """
+            j.key, j.payload_json, j.first_seen_at, j.last_seen_at, j.verify_status,
+            j.closed_at, j.times_seen, j.possible_repost
+        """
+        join = ""
+        if include_skills:
+            columns += """, f.feature_version, f.content_digest,
+                f.all_skills_json, f.required_skills_json, f.preferred_skills_json"""
+            join = "LEFT JOIN job_skill_features f ON f.job_key = j.key"
+        with closing(
+            sqlite3.connect(self.db_path.resolve().as_uri() + "?mode=ro", uri=True)
+        ) as conn:
+            conn.row_factory = sqlite3.Row
+            rows = conn.execute(
+                f"""SELECT {columns} FROM jobs j {join}
                 ORDER BY COALESCE(j.posted_at, j.cached_at) DESC, j.rowid DESC
-                LIMIT ?
-                """,
+                LIMIT ?""",
                 (max(1, limit),),
-            ).fetchall()
-        out: list[dict[str, Any]] = []
+            )
+            yield from self._decode_analytics_rows(
+                rows, include_skills=include_skills, validate_jobs=validate_jobs
+            )
+
+    @staticmethod
+    def _decode_analytics_rows(
+        rows: Iterator[sqlite3.Row], *, include_skills: bool, validate_jobs: bool
+    ) -> Iterator[dict[str, Any]]:
         for r in rows:
             try:
-                payload = json.loads(r["payload_json"])
+                if validate_jobs:
+                    payload = JobPosting.model_validate_json(r["payload_json"])
+                    # Analytics use values and retain validated records for deduplication.
+                    # Field presence is immaterial here and expensive on wide postings.
+                    payload.model_fields_set.clear()
+                else:
+                    payload = json.loads(r["payload_json"])
+            except ValidationError as exc:
+                if all(error["type"] == "json_invalid" for error in exc.errors()):
+                    continue
+                raise
             except (TypeError, json.JSONDecodeError):
                 continue
             sf: dict[str, Any] | None = None
-            if r["feature_version"] is not None:
+            if include_skills and r["feature_version"] is not None:
                 try:
                     sf = {
                         "feature_version": r["feature_version"],
@@ -2710,20 +2866,17 @@ class SqliteStore:
                     }
                 except (TypeError, json.JSONDecodeError):
                     sf = None
-            out.append(
-                {
-                    "key": r["key"],
-                    "payload": payload,
-                    "first_seen_at": r["first_seen_at"],
-                    "last_seen_at": r["last_seen_at"],
-                    "verify_status": r["verify_status"],
-                    "closed_at": r["closed_at"],
-                    "times_seen": int(r["times_seen"] or 1),
-                    "possible_repost": bool(r["possible_repost"] or 0),
-                    "skill_features": sf,
-                }
-            )
-        return out
+            yield {
+                "key": r["key"],
+                "payload": payload,
+                "first_seen_at": r["first_seen_at"],
+                "last_seen_at": r["last_seen_at"],
+                "verify_status": r["verify_status"],
+                "closed_at": r["closed_at"],
+                "times_seen": int(r["times_seen"] or 1),
+                "possible_repost": bool(r["possible_repost"] or 0),
+                "skill_features": sf,
+            }
 
     def upsert_market_snapshot(
         self,

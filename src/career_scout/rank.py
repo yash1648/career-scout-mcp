@@ -157,6 +157,7 @@ class ExperienceBand:
     min_years: float | None = None
     max_years: float | None = None
     raw_text: str | None = None
+    strict_minimum: bool = False
 
     @property
     def is_known(self) -> bool:
@@ -214,6 +215,12 @@ _RANGE_PATTERN = re.compile(
 _SINGLE_PATTERN = re.compile(
     r"(\d+(?:\.\d+)?)\s*\+?\s*(?:years?|yrs?)\b", re.IGNORECASE
 )
+_EXPLICIT_MINIMUM_PATTERN = re.compile(
+    r"(?:^|[.!?;:\n]\s*|\bexperience\s*[:–-]\s*)"
+    r"(?:requires?|minimum(?: of)?|at least)\s+"
+    r"(\d{1,2}(?:\.\d+)?)\+?\s*(?:years?|yrs?)\b",
+    re.IGNORECASE,
+)
 _FRESHER_PATTERN = re.compile(r"\bfresher(s)?\b", re.IGNORECASE)
 _EXPERIENCE_LABEL_PATTERN = re.compile(
     r"\bexperience\b|\bexp\.?\b|min\.?\s*years", re.IGNORECASE
@@ -249,6 +256,10 @@ def _parse_band_text(text: str | None) -> ExperienceBand | None:
     """First matching band in one body-text source, or None when it states none."""
     if not text or not text.strip():
         return None
+    if minimum := _EXPLICIT_MINIMUM_PATTERN.search(text.strip()):
+        return ExperienceBand(
+            float(minimum[1]), None, minimum[0].strip(" .;:"), strict_minimum=True
+        )
     lines = text.splitlines()
     for needs_label, extractor in (
         (True, _range_from_line),
@@ -504,7 +515,7 @@ def score_experience(
 def _assess_below_band(band: ExperienceBand, years: float) -> ExperienceAssessment:
     """Below-minimum: within the grace stays eligible; beyond it is the hard violation."""
     gap = band.min_years - years  # safe: only called from the years < min_years branch
-    if gap <= GRACE_YEARS_BELOW_BAND:
+    if not band.strict_minimum and gap <= GRACE_YEARS_BELOW_BAND:
         return ExperienceAssessment(
             60.0,
             True,
@@ -1099,7 +1110,9 @@ def assess_eligibility(
     """Classify posting eligibility as ``eligible``, ``incompatible``, or ``unknown``."""
     reasons: list[str] = []
     incompatible = False
-    unknown = False
+    unknown = experience.band.is_known and profile.years_experience is None
+    if unknown:
+        reasons.append("Candidate experience needs confirmation.")
 
     if not experience.band_ok:
         incompatible = True
@@ -1158,6 +1171,14 @@ def assess_eligibility(
         reasons.append(
             "engineering management role conflicts with individual contributor targets"
         )
+
+    if (
+        not incompatible
+        and profile.seniority_band != "unknown"
+        and _oversenior_for_profile(profile, job)
+    ):
+        incompatible = True
+        reasons.append("Posting seniority conflicts with the candidate profile.")
 
     remote = _job_is_remote(job)
     cand_regions = (

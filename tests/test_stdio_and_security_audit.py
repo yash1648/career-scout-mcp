@@ -51,7 +51,7 @@ async def test_real_stdio_mcp_lifecycle_and_roundtrip(tmp_path: Path) -> None:
         assert init_res.server_info.name == "career-scout"
 
         tools_res = await session.list_tools()
-        assert len(tools_res.tools) == 23
+        assert len(tools_res.tools) == 27
         for t in tools_res.tools:
             props = (t.input_schema or {}).get("properties", {})
             assert "ctx" not in props
@@ -82,6 +82,15 @@ async def test_real_stdio_mcp_lifecycle_and_roundtrip(tmp_path: Path) -> None:
             },
         )
         assert not tracked.is_error
+
+        semantic = await session.call_tool("search_semantic_jobs", {"query": "python"})
+        assert not semantic.is_error
+        assert semantic.structured_content["used_mode"] == "lexical"
+        assert semantic.structured_content["fallback"]["code"] == "disabled"
+        status = await session.call_tool(
+            "get_semantic_status", {"component": "backend"}
+        )
+        assert status.structured_content["model_available"] is False
 
         fups = await session.call_tool("get_follow_ups", {})
         assert not fups.is_error

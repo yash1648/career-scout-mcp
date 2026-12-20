@@ -100,6 +100,28 @@ def build_parser() -> argparse.ArgumentParser:
     tr_p = intel_sub.add_parser("trends", help="Analyze historical snapshot trends")
     tr_p.add_argument("--period", default="daily", choices=["daily", "weekly"])
 
+    semantic = sub.add_parser(
+        "semantic", help="Manage and query local semantic retrieval"
+    )
+    semantic_sub = semantic.add_subparsers(dest="semantic_cmd", required=True)
+    for action in ("prepare", "status", "index-status", "remove"):
+        semantic_sub.add_parser(action)
+    for action in ("build", "refresh"):
+        command = semantic_sub.add_parser(action)
+        command.add_argument("--max-batches", type=int, default=100)
+    for action in ("search", "similar"):
+        command = semantic_sub.add_parser(action)
+        command.add_argument("query" if action == "search" else "job_url")
+        command.add_argument(
+            "--mode", choices=["lexical", "semantic", "hybrid"], default="hybrid"
+        )
+        command.add_argument("--limit", type=int, default=20)
+        command.add_argument("--location")
+        command.add_argument("--remote-only", action="store_true")
+        command.add_argument(
+            "--employment-type",
+            choices=["internship", "full-time", "part-time", "contract"],
+        )
     return parser
 
 
@@ -109,6 +131,11 @@ def main(argv: list[str] | None = None) -> int:
     if not args.command:
         parser.print_help()
         return 0
+
+    if args.command == "semantic":
+        result = _semantic_cli(args)
+        print(json.dumps(result, indent=2))
+        return 0 if result["success"] else 1
 
     store = _get_store()
     result: Any = {}
@@ -180,7 +207,9 @@ def main(argv: list[str] | None = None) -> int:
             spec = CohortSpec(
                 role=args.role, location=args.location, country=args.country
             )
-            records = store.list_jobs_for_analytics()
+            records = store.iter_jobs_for_analytics(
+                include_skills=args.intel_cmd != "companies"
+            )
             if args.intel_cmd == "market":
                 result = analyze_skill_demand(records, cohort=spec)
                 if args.export:
@@ -210,6 +239,53 @@ def main(argv: list[str] | None = None) -> int:
 
     print(json.dumps(result, indent=2, default=str))
     return 0
+
+
+def _semantic_cli(args: argparse.Namespace) -> dict:
+    from pydantic import ValidationError
+
+    from career_scout.semantic_backend import (
+        SemanticConfig,
+        SemanticError,
+        prepare_model,
+    )
+    from career_scout.semantic_search import SearchConstraints, run_semantic_action
+
+    root = resolve_cache_root()
+    action = args.semantic_cmd
+    try:
+        if action == "prepare":
+            return {
+                "success": True,
+                **asyncio.run(prepare_model(SemanticConfig.from_environment(root))),
+            }
+        if action in ("search", "similar"):
+            return run_semantic_action(
+                root,
+                action,
+                query=getattr(args, "query", ""),
+                similar_to=getattr(args, "job_url", None),
+                mode=args.mode,
+                limit=args.limit,
+                constraints=SearchConstraints(
+                    location=args.location,
+                    remote_only=args.remote_only,
+                    employment_type=args.employment_type,
+                ),
+            )
+        return run_semantic_action(
+            root, action, max_batches=getattr(args, "max_batches", 100)
+        )
+    except SemanticError as exc:
+        return {"success": False, "error": exc.as_dict()}
+    except ValidationError:
+        return {
+            "success": False,
+            "error": {
+                "code": "invalid_filter",
+                "message": "Invalid search constraints.",
+            },
+        }
 
 
 if __name__ == "__main__":

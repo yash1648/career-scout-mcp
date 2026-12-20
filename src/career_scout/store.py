@@ -315,8 +315,8 @@ def save_jobs(
 ) -> int:
     """Persist a whole search batch; the number of entries actually written."""
     stamp = to_utc(now or now_utc())
-    items = [(_job_key(job.source, job.url), job) for job in jobs]
-    return len(_store(root).save_jobs(items, cached_at=stamp))
+    items = ((_job_key(job.source, job.url), job) for job in jobs)
+    return _store(root).save_job_items(items, cached_at=stamp)
 
 
 def load_job(

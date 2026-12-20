@@ -75,6 +75,8 @@ from career_scout.models import (
     RankedJob,
     ResumeParseResult,
     ResumeProfile,
+    RetrievalMode,
+    SearchConstraints,
     SourceHealth,
     SourceHealthResult,
     TailoringReport,
@@ -599,6 +601,14 @@ async def _search_all_portals(
     )
     if strict_query:
         filtered_jobs = filter_jobs_by_query(filtered_jobs, query)
+
+    closed = store.confirmed_closed_urls(
+        url for job in filtered_jobs for url in _job_cluster_urls(job)
+    )
+    if closed:
+        filtered_jobs = [
+            job for job in filtered_jobs if not _job_cluster_urls(job) & closed
+        ]
 
     seen_urls = _load_seen_urls(app_ctx.cache_root)
     if since_last_run:
@@ -1141,13 +1151,34 @@ async def rank_jobs_tool(
     ctx: Context[AppContext] = None,
 ) -> JobRankingResult:
     """Rank jobs by fit score against a resume profile."""
-    return rank_jobs(
-        profile=profile,
-        jobs=jobs,
-        now=now_utc(),
-        max_age_days=_unwrap_field(max_age_days),
-        min_score=_unwrap_field(min_score),
-    )
+    from career_scout.semantic_index import index_connection
+    from career_scout.sqlite_store import SqliteStore, resolve_db_path
+
+    async with _resolve_app_context(ctx) as app_ctx:
+        path = resolve_db_path(app_ctx.cache_root)
+        closed = set()
+        if path.is_file():
+            with index_connection(path) as conn:
+                closed = SqliteStore.closed_urls(
+                    conn, (url for job in jobs for url in _job_cluster_urls(job))
+                )
+        allowed = (
+            [job for job in jobs if not _job_cluster_urls(job) & closed]
+            if closed
+            else jobs
+        )
+        result = rank_jobs(
+            profile=profile,
+            jobs=allowed,
+            now=now_utc(),
+            max_age_days=_unwrap_field(max_age_days),
+            min_score=_unwrap_field(min_score),
+        )
+        if len(allowed) != len(jobs):
+            result.notes.append(
+                f"{len(jobs) - len(allowed)} posting(s) confirmed closed in the cache"
+            )
+        return result
 
 
 @mcp.tool(
@@ -2964,16 +2995,16 @@ async def get_market_intelligence(
             employment_type=_unwrap_field(employment_type),
             remote_only=bool(_unwrap_field(remote_only)),
         )
-        records = store.list_jobs_for_analytics()
+        prepared = filter_cohort_jobs(store.iter_jobs_for_analytics(), spec)
         snaps = store.list_market_snapshots(cohort_key=spec.cohort_key(), limit=10)
         demand = analyze_skill_demand(
-            records,
-            cohort=spec,
+            (),
+            _prepared=prepared,
             top_n=int(_unwrap_field(top_n)),
             historical_snapshots=snaps,
         )
-        geo = analyze_geo_and_role_distribution(records, cohort=spec)
-        jobs, _meta, _cmeta = filter_cohort_jobs(records, spec)
+        geo = analyze_geo_and_role_distribution((), _prepared=prepared)
+        jobs, _, _ = prepared
         salary = aggregate_salary_insights(jobs)
         return {
             "success": True,
@@ -3025,6 +3056,7 @@ async def get_career_insights(
             CohortSpec,
             analyze_career_insights,
             analyze_geo_and_role_distribution,
+            filter_cohort_jobs,
         )
         from career_scout.sqlite_store import get_sqlite_store
 
@@ -3042,11 +3074,11 @@ async def get_career_insights(
             location=_unwrap_field(location),
             country=_unwrap_field(country),
         )
-        records = store.list_jobs_for_analytics()
+        prepared = filter_cohort_jobs(store.iter_jobs_for_analytics(), spec)
         insights = analyze_career_insights(
-            profile, records, cohort=spec, top_n=int(_unwrap_field(top_n))
+            profile, (), _prepared=prepared, top_n=int(_unwrap_field(top_n))
         )
-        geo = analyze_geo_and_role_distribution(records, cohort=spec, profile=profile)
+        geo = analyze_geo_and_role_distribution((), _prepared=prepared, profile=profile)
         insights["candidate_eligibility"] = geo["candidate_eligibility"]
         return {"success": True, **insights}
 
@@ -3083,7 +3115,7 @@ async def get_company_intelligence(
             location=_unwrap_field(location),
             country=_unwrap_field(country),
         )
-        records = store.list_jobs_for_analytics()
+        records = store.iter_jobs_for_analytics(include_skills=False)
         out = analyze_company_hiring(
             records, cohort=spec, top_n=int(_unwrap_field(top_n))
         )
@@ -3163,7 +3195,7 @@ async def manage_market_snapshots(
                 if bundle_root_env
                 else (app_ctx.cache_root / "bundles")
             )
-            records = store.list_jobs_for_analytics()
+            records = store.iter_jobs_for_analytics()
             report = analyze_skill_demand(records, cohort=spec)
             try:
                 out_path = export_intelligence_report(
@@ -3218,6 +3250,123 @@ def skill_gap_review(query: str = "", location: str = "") -> str:
         "2. Read `career://profiles` to confirm which named profile is active.\n"
         "3. Use `tailor_resume_for_job(canonical_url=...)` on example URLs to plan adjacent-experience framing."
     )
+
+
+@mcp.tool(
+    title="Search Cached Jobs with Semantic Retrieval",
+    annotations=ToolAnnotations(
+        read_only_hint=True,
+        destructive_hint=False,
+        idempotent_hint=True,
+        open_world_hint=False,
+    ),
+)
+async def search_semantic_jobs(
+    query: str = Field(default="", max_length=4096),
+    mode: RetrievalMode = Field(default="hybrid"),
+    profile: ResumeProfile | None = Field(
+        default=None, description="Optional in-memory structured candidate evidence"
+    ),
+    constraints: SearchConstraints | None = Field(default=None),
+    limit: int = Field(default=20, ge=1, le=50),
+    ctx: Context[AppContext] = None,
+) -> dict[str, Any]:
+    """Search only cached jobs, optionally using local vectors and candidate evidence."""
+    from career_scout.semantic_search import run_semantic_action
+
+    async with _resolve_app_context(ctx) as app_ctx:
+        return await asyncio.to_thread(
+            run_semantic_action,
+            app_ctx.cache_root,
+            "search",
+            query=_unwrap_field(query),
+            mode=_unwrap_field(mode),
+            profile=_unwrap_field(profile),
+            constraints=_unwrap_field(constraints),
+            limit=_unwrap_field(limit),
+        )
+
+
+@mcp.tool(
+    title="Find Similar Cached Jobs",
+    annotations=ToolAnnotations(
+        read_only_hint=True,
+        destructive_hint=False,
+        idempotent_hint=True,
+        open_world_hint=False,
+    ),
+)
+async def find_similar_jobs(
+    job_url: str = Field(max_length=4096),
+    mode: RetrievalMode = Field(default="hybrid"),
+    profile: ResumeProfile | None = Field(default=None),
+    constraints: SearchConstraints | None = Field(default=None),
+    limit: int = Field(default=20, ge=1, le=50),
+    ctx: Context[AppContext] = None,
+) -> dict[str, Any]:
+    """Find open alternatives to a cached posting without fetching its URL."""
+    from career_scout.semantic_search import run_semantic_action
+
+    async with _resolve_app_context(ctx) as app_ctx:
+        return await asyncio.to_thread(
+            run_semantic_action,
+            app_ctx.cache_root,
+            "similar",
+            similar_to=_unwrap_field(job_url),
+            mode=_unwrap_field(mode),
+            profile=_unwrap_field(profile),
+            constraints=_unwrap_field(constraints),
+            limit=_unwrap_field(limit),
+        )
+
+
+@mcp.tool(
+    title="Inspect Local Semantic Backend or Index",
+    annotations=ToolAnnotations(
+        read_only_hint=True,
+        destructive_hint=False,
+        idempotent_hint=True,
+        open_world_hint=False,
+    ),
+)
+async def get_semantic_status(
+    component: Literal["backend", "index"] = Field(default="index"),
+    ctx: Context[AppContext] = None,
+) -> dict[str, Any]:
+    """Check local semantic availability without starting inference."""
+    from career_scout.semantic_search import run_semantic_action
+
+    async with _resolve_app_context(ctx) as app_ctx:
+        return await asyncio.to_thread(
+            run_semantic_action,
+            app_ctx.cache_root,
+            "index-status" if _unwrap_field(component) == "index" else "status",
+        )
+
+
+@mcp.tool(
+    title="Build or Refresh the Local Job Embedding Index",
+    annotations=ToolAnnotations(
+        read_only_hint=False,
+        destructive_hint=False,
+        idempotent_hint=False,
+        open_world_hint=False,
+    ),
+)
+async def build_semantic_index(
+    max_batches: int = Field(default=100, ge=1, le=5000),
+    ctx: Context[AppContext] = None,
+) -> dict[str, Any]:
+    """Generate a bounded batch of local job embeddings using an already prepared model."""
+    from career_scout.semantic_search import run_semantic_action
+
+    async with _resolve_app_context(ctx) as app_ctx:
+        return await asyncio.to_thread(
+            run_semantic_action,
+            app_ctx.cache_root,
+            "build",
+            max_batches=_unwrap_field(max_batches),
+        )
 
 
 def main():

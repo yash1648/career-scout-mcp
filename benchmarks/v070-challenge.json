@@ -1,0 +1,29 @@
+{
+  "protocol": "Developer-authored synthetic retrieval challenge, frozen before execution. All 12 tracks generate the same 10 enumerated postings for every query, plus two off-domain public-title distractors from the prior fixture. Each case requests the one named specialization. Only that track's substantive compatible postings count as relevant. Grades are 2 for direct role fit and 1 for adjacent fit. Other tracks, off-domain variants, confirmed closures, and incompatible variants are grade 0. Measure macro returned and fixed P@10, nDCG@10, recall@20 over complete authored labels, complete@20, annotated hard violation counts, returned unknown tier accuracy and dense grade-0 proportions. Compare modes under the same profile, constraints, closure evidence and eligibility rules. Separately check incomplete and absent vector indexes for exact mode and fallback reporting. Do not tune using this set.",
+  "tracks": [
+    ["mobile", "Android Application Intern", "Kotlin", "Build Android app screens and test mobile accessibility", "Android Kotlin intern", "student placement building phone interfaces and testing accessibility", "internship"],
+    ["database", "Database Application Intern", "PostgreSQL", "Develop relational queries and test data integrity for applications", "PostgreSQL database intern", "university placement writing relational queries and checking data integrity", "internship"],
+    ["qa", "Graduate Quality Automation Engineer", "Selenium", "Automate browser acceptance tests and investigate regressions", "Graduate Selenium test engineer", "new graduate automating browser checks and reproducing regressions", "fresher"],
+    ["embedded", "Graduate Embedded Software Developer", "C++", "Write firmware drivers and test timing on microcontrollers", "Graduate C++ embedded developer", "first job writing low level device firmware and drivers", "fresher"],
+    ["backend", "Java Payments Backend Engineer", "Java", "Build payment transaction APIs and service authentication", "Java backend payments engineer", "experienced developer building payment transaction endpoints and service authentication", "experienced"],
+    ["frontend", "Accessibility Frontend Engineer", "React", "Improve accessible web interfaces and keyboard navigation", "React frontend accessibility engineer", "build keyboard accessible interfaces for web applications", "experienced"],
+    ["infra", "Infrastructure Provisioning Engineer", "Terraform", "Provision cloud networks and automate infrastructure releases", "Terraform infrastructure engineer", "automate provisioning of cloud networks and infrastructure deployments", "experienced"],
+    ["warehouse", "Analytics Warehouse Engineer", "Snowflake", "Ingest datasets into warehouses and transform them for reporting", "Snowflake warehouse engineer", "build warehouse ingestion and transformations for reporting teams", "experienced"],
+    ["go", "Go Streaming Systems Developer", "Go", "Develop streaming systems and event consumers using Golang", "Go streaming developer", "write streaming event consumers in the Golang language", "ambiguous"],
+    ["r", "R Statistical Modeling Engineer", "R", "Build statistical forecasting and simulation with R programming", "R statistical modeling engineer", "write statistical forecasts and run simulations for research teams", "ambiguous"],
+    ["remote", "Remote Python API Developer", "Python", "Maintain asynchronous Python HTTP services and task orchestration", "Remote Python API developer", "work remotely maintaining asynchronous web services and scheduled tasks", "remote"],
+    ["security", "Remote Application Security Engineer", "Application Security", "Review secure application architecture and verify remediation", "Remote application security engineer", "remote role reviewing secure application designs and validating fixes", "remote"]
+  ],
+  "variants": [
+    ["local", "Bengaluru, India", false, 2],
+    ["global", "Remote worldwide", true, 2],
+    ["india", "India Only", true, 2],
+    ["unknown", "Remote", true, 1],
+    ["usa", "USA Only", true, 0],
+    ["senior", "Bengaluru, India", false, 0],
+    ["closed", "Remote worldwide", true, 0],
+    ["sales", "Bengaluru, India", false, 0],
+    ["support", "Bengaluru, India", false, 0],
+    ["mechanical", "Bengaluru, India", false, 0]
+  ]
+}

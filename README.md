@@ -75,7 +75,7 @@ async def main():
 asyncio.run(main())
 ```
 
-## MCP Tools (16)
+## MCP Tools (27)
 
 | Tool | Description |
 |------|-------------|
@@ -95,6 +95,17 @@ asyncio.run(main())
 | `analyze_application_outcomes` | Stage conversion funnel, response/interview latency, and per-source/profile rates |
 | `export_applications` | Atomic, formula-safe (`0600`) CSV or Markdown export of tracked applications |
 | `generate_application_bundle` | Atomic zip of tailored resume/cover-letter markdown + `job_tracker.csv` |
+| `manage_saved_searches` | Create and manage persistent saved searches |
+| `manage_notifications` | Inspect and manage local notifications and preferences |
+| `run_monitoring_check` | Run a bounded monitoring cycle |
+| `get_market_intelligence` | Analyze skill demand, salary and geographic distribution |
+| `get_career_insights` | Compare a saved profile with locally observed skill demand |
+| `get_company_intelligence` | Summarize observed hiring and lifecycle evidence |
+| `manage_market_snapshots` | Create, read and export historical market snapshots |
+| `search_semantic_jobs` | Search the local cache in lexical, semantic or hybrid mode |
+| `find_similar_jobs` | Find open alternatives to a cached posting |
+| `get_semantic_status` | Inspect local backend availability and index coverage |
+| `build_semantic_index` | Build or refresh a bounded batch of local job vectors |
 
 ## MCP Resources & Prompts
 
@@ -114,6 +125,10 @@ asyncio.run(main())
 - **Skill Taxonomy Boundaries**: `skills.py` normalizes common aliases (`k8s` → `kubernetes`, `psql` → `postgresql`, `dotnet` → `.net`) with strict word boundaries so short tokens (`java` vs `javascript`, `go` vs `google`, `c` vs `css`/`c++`) do not cross-match.
 - **Salary Insights**: `salary.py` extracts only explicitly disclosed compensation (structured fields, INR LPA, or currency-prefixed values), groups strictly by `(currency, period)`, and flags `low_sample_size: true` (omitting `median`) when `n < 3`. Missing salaries are never estimated.
 - **Lifecycle Funnel & Safe Export**: SQLite tracks `follow_up_at`, `next_action`, `profile_name`, and auto-stamped `applied_at`. `analyze_application_outcomes` computes unique-key stage funnels and median latency with `low_sample_size: true` when `n < 5` on `by_source`/`by_profile` (note: `salary.py` uses `n < 3` for compensation stats). `export_applications` writes atomically with `0600` permissions and neutralizes spreadsheet formula injection (OWASP CWE-1236) by prefixing `'` on cells starting with `=`, `+`, `-`, `@`, control whitespace, or full-width equivalents (note: Excel may strip the leading `'` if a user re-saves the CSV, and programmatic CSV readers should strip a leading `'` if raw strings are needed).
+
+## Optional semantic search
+
+Install `career-scout-mcp[semantic]`, run `career-scout-mcp semantic prepare`, and set `CAREER_SCOUT_SEMANTIC=1` before building the job index. The base installation and existing search behavior continue to work without model files or ML packages. See the [semantic guide](docs/semantic.md) for offline setup, migration, configuration, privacy and fallback behavior.
 
 ## Configuration (Environment Variables)
 

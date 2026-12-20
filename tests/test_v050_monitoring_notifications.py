@@ -75,7 +75,7 @@ def test_sqlite_v5_to_v6_migration_rollback_and_validation(
 
     store = SqliteStore(db_path)
     try:
-        assert store.schema_version() == SQLITE_SCHEMA_VERSION == 8
+        assert store.schema_version() == SQLITE_SCHEMA_VERSION == 9
         assert "https://example.test/1" in store.load_seen_urls()
         with pytest.raises(ValueError, match="at least 15"):
             store.upsert_saved_search(
@@ -383,7 +383,7 @@ async def test_worker_cancellation_and_cli_roundtrip(
 
 async def test_mcp_tool_count_and_schemas_v050() -> None:
     tools = await server.mcp.list_tools()
-    assert len(tools) == 23
+    assert len(tools) == 27
     names = {t.name for t in tools}
     assert {
         "manage_saved_searches",

@@ -738,6 +738,18 @@ class JobPosting(DomainModel):
         return desc[:297] + "..."
 
 
+RetrievalMode = Literal["lexical", "semantic", "hybrid"]
+EmploymentType = Literal["internship", "full-time", "part-time", "contract"]
+
+
+class SearchConstraints(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    location: str | None = Field(default=None, max_length=120)
+    employment_type: EmploymentType | None = None
+    remote_only: bool = False
+
+
 class ResumeProfile(DomainModel):
     """The candidate profile extracted from a resume document.
 
