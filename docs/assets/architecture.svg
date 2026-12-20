@@ -1,0 +1,47 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 880 340" width="880" height="340" role="img" aria-label="career-scout-mcp system boundaries diagram">
+  <rect x="1" y="1" width="878" height="338" rx="12" fill="#0F172A" stroke="#334155" stroke-width="1.5"/>
+  <g font-family="ui-sans-serif, system-ui, -apple-system, Segoe UI, sans-serif">
+    <text x="24" y="32" font-size="15" font-weight="700" fill="#F8FAFC">System Boundaries: Local Operations vs External Requests</text>
+
+    <rect x="24" y="50" width="210" height="266" rx="10" fill="#1E293B" stroke="#475569" stroke-width="1.5"/>
+    <text x="40" y="76" font-size="13" font-weight="700" fill="#38BDF8">External MCP Clients / CLI</text>
+    <text x="40" y="98" font-size="11.5" fill="#CBD5E1">Claude Code / Codex / OpenCode</text>
+    <text x="40" y="118" font-size="11.5" fill="#CBD5E1">Stdio JSON-RPC (33 tools)</text>
+    <text x="40" y="138" font-size="11.5" fill="#CBD5E1">CLI (9 command groups)</text>
+    <text x="40" y="168" font-size="11" fill="#94A3B8">Boundary: client prompt</text>
+    <text x="40" y="184" font-size="11" fill="#94A3B8">handling is outside server</text>
+
+    <rect x="260" y="50" width="360" height="266" rx="10" fill="#111827" stroke="#14B8A6" stroke-width="1.8"/>
+    <text x="278" y="76" font-size="13" font-weight="700" fill="#2DD4BF">Local-First Core (0600 / 0700)</text>
+    <rect x="278" y="92" width="154" height="58" rx="6" fill="#1E293B" stroke="#334155"/>
+    <text x="288" y="114" font-size="11.5" font-weight="600" fill="#F8FAFC">Search &amp; Eligibility</text>
+    <text x="288" y="132" font-size="10.5" fill="#94A3B8">Dedup, Tier A/B/C, FTS5</text>
+
+    <rect x="448" y="92" width="154" height="58" rx="6" fill="#1E293B" stroke="#334155"/>
+    <text x="458" y="114" font-size="11.5" font-weight="600" fill="#F8FAFC">Market &amp; AppIntel</text>
+    <text x="458" y="132" font-size="10.5" fill="#94A3B8">Demand, salary, evidence</text>
+
+    <rect x="278" y="164" width="154" height="58" rx="6" fill="#1E293B" stroke="#334155"/>
+    <text x="288" y="186" font-size="11.5" font-weight="600" fill="#F8FAFC">SQLite v10 WAL</text>
+    <text x="288" y="204" font-size="10.5" fill="#94A3B8">Backup &amp; restore CLI</text>
+
+    <rect x="448" y="164" width="154" height="58" rx="6" fill="#1E293B" stroke="#334155"/>
+    <text x="458" y="186" font-size="11.5" font-weight="600" fill="#F8FAFC">MonitoringWorker</text>
+    <text x="458" y="204" font-size="10.5" fill="#94A3B8">Explicit start; outbox</text>
+
+    <rect x="278" y="236" width="324" height="62" rx="6" fill="#1E293B" stroke="#334155"/>
+    <text x="288" y="258" font-size="11.5" font-weight="600" fill="#F8FAFC">Optional Local CPU ONNX (BGE-small-en-v1.5)</text>
+    <text x="288" y="276" font-size="10.2" fill="#94A3B8">Explicit prepare_model; offline; no candidate storage</text>
+
+    <rect x="646" y="50" width="210" height="266" rx="10" fill="#1E293B" stroke="#F59E0B" stroke-width="1.5"/>
+    <text x="662" y="76" font-size="13" font-weight="700" fill="#FBBF24">External Job Sources</text>
+    <text x="662" y="98" font-size="11.5" fill="#CBD5E1">HTTP / RSS portals</text>
+    <text x="662" y="118" font-size="11.5" fill="#CBD5E1">9 direct ATS APIs</text>
+    <text x="662" y="138" font-size="11.5" fill="#CBD5E1">Live URL verification</text>
+    <text x="662" y="168" font-size="11" fill="#94A3B8">SSRF guard: connection-</text>
+    <text x="662" y="184" font-size="11" fill="#94A3B8">time IP pinning, trust_env</text>
+    <text x="662" y="200" font-size="11" fill="#94A3B8">False, manual redirects</text>
+    <text x="662" y="232" font-size="11" fill="#F87171">[browser] extra fail-closed</text>
+    <text x="662" y="248" font-size="11" fill="#F87171">for orjson &lt;= 3.13.0</text>
+  </g>
+</svg>

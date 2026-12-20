@@ -1,0 +1,17 @@
+name: Documentation Improvement
+description: Report unclear, missing, or inaccurate documentation
+labels: ["documentation"]
+body:
+  - type: input
+    id: page
+    attributes:
+      label: Affected File / Section
+      placeholder: "e.g., docs/getting-started/installation.md"
+    validations:
+      required: true
+  - type: textarea
+    id: details
+    attributes:
+      label: What needs improvement?
+    validations:
+      required: true

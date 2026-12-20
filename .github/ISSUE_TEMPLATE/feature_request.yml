@@ -1,0 +1,16 @@
+name: Feature Request
+description: Propose an improvement or capability
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem / Use Case
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed Approach (preserving local-first & no mandatory paid APIs)
+    validations:
+      required: true

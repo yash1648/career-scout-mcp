@@ -1,0 +1,27 @@
+name: Bug Report
+description: Report a bug in career-scout-mcp
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: "**Privacy**: Never paste personal resumes, credentials, API keys, or private SQLite databases."
+  - type: textarea
+    id: description
+    attributes:
+      label: What happened?
+      description: Concise description of the bug and expected behavior.
+    validations:
+      required: true
+  - type: textarea
+    id: repro
+    attributes:
+      label: Reproduction steps (synthetic data only)
+    validations:
+      required: true
+  - type: input
+    id: env
+    attributes:
+      label: Environment
+      placeholder: "OS, Python version (e.g., Linux x86_64, Python 3.11.16), career-scout-mcp version"
+    validations:
+      required: true

@@ -1,0 +1,18 @@
+name: Source Adapter Failure
+description: Report a broken or changed external job portal / ATS feed
+labels: ["adapter"]
+body:
+  - type: input
+    id: source
+    attributes:
+      label: Adapter / Provider Name
+      placeholder: "e.g., remotive, arbeitnow, greenhouse"
+    validations:
+      required: true
+  - type: textarea
+    id: details
+    attributes:
+      label: Observed HTTP status / source_health output
+      description: Paste sanitized source_health output (no personal data or tokens).
+    validations:
+      required: true
