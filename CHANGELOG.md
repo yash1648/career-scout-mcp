@@ -4,6 +4,14 @@ All notable changes to `career-scout-mcp` are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.5.0] - 2026-12-20
+
+### Added
+- **SQLite v6 & Persistent Saved Searches (`sqlite_store.py`)**: Transactional v5-to-v6 migration adding `saved_searches`, `monitoring_runs`, `scheduler_leases`, `search_observations`, `notification_outbox`, `notification_attempts`, and `notification_preferences`.
+- **Persistent Monitoring Worker (`monitor.py`)**: Asynchronous due-search scheduler with expiring leases, bounded concurrency, exponential backoff + jitter, graceful cancellation, first-run baseline suppression, and deterministic change detection (new eligible, review-required, newly eligible, material content changes, confirmed closures).
+- **Notification Engine (`notifications.py`)**: Idempotent local outbox (`dedup_key`), daily/weekly digests, application follow-up reminders, DST-safe quiet hours (`zoneinfo`), and optional Linux `notify-send` alerts (safe argv, no shell, zero PII).
+- **MCP & CLI Integration (`server.py`, `cli.py`, `__main__.py`, `docs/systemd/career-scout-monitor.service`)**: Added 3 coherent MCP tools (`manage_saved_searches`, `manage_notifications`, `run_monitoring_check`; 19 total tools preserving all 16 v0.4.0 schemas), standalone CLI subcommands (`monitor`, `searches`, `notifications`, `digest`), and an optional user-level systemd service example.
+
 ## [0.4.0] - 2026-12-20
 
 ### Added

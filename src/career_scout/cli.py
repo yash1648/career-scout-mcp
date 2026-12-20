@@ -1,0 +1,148 @@
+"""CLI subcommands for standalone monitoring, saved searches, notifications, and digests."""
+
+from __future__ import annotations
+
+import argparse
+import asyncio
+import json
+import sys
+from typing import Any
+
+from career_scout.monitor import MonitoringWorker
+from career_scout.notifications import NotificationEngine
+from career_scout.sqlite_store import SqliteStore, get_sqlite_store
+from career_scout.store import resolve_cache_root
+
+
+def _get_store() -> SqliteStore:
+    return get_sqlite_store(resolve_cache_root())
+
+
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(
+        prog="career-scout-mcp",
+        description="Local-first job discovery MCP server and monitoring CLI.",
+    )
+    sub = parser.add_subparsers(dest="command")
+
+    # monitor
+    mon = sub.add_parser(
+        "monitor", help="Run or inspect the background monitoring worker"
+    )
+    mon_sub = mon.add_subparsers(dest="monitor_cmd", required=True)
+    mon_sub.add_parser("run-once", help="Run all due saved searches once and exit")
+    mon_start = mon_sub.add_parser("start", help="Run continuous monitoring worker")
+    mon_start.add_argument(
+        "--interval", type=float, default=60.0, help="Poll interval seconds"
+    )
+    mon_start.add_argument(
+        "--concurrency", type=int, default=2, help="Max concurrent searches"
+    )
+    mon_sub.add_parser("status", help="Show saved searches and recent monitoring runs")
+
+    # searches
+    srch = sub.add_parser("searches", help="Manage persistent saved searches")
+    srch_sub = srch.add_subparsers(dest="searches_cmd", required=True)
+    srch_sub.add_parser("list", help="List saved searches")
+    srch_add = srch_sub.add_parser("add", help="Create or update a saved search")
+    srch_add.add_argument("--name", required=True)
+    srch_add.add_argument("--query", required=True)
+    srch_add.add_argument("--location", default=None)
+    srch_add.add_argument("--profile", default="default")
+    srch_add.add_argument("--interval", type=int, default=360, help="Minutes (>= 15)")
+    srch_add.add_argument("--min-score", type=float, default=0.0)
+    for act in ("pause", "resume", "delete"):
+        p = srch_sub.add_parser(act, help=f"{act.title()} a saved search")
+        p.add_argument("name")
+
+    # notifications
+    notif = sub.add_parser(
+        "notifications", help="Inspect and manage local notifications"
+    )
+    notif_sub = notif.add_subparsers(dest="notif_cmd", required=True)
+    n_list = notif_sub.add_parser("list", help="List notifications")
+    n_list.add_argument(
+        "--status",
+        default=None,
+        choices=["unread", "read", "acknowledged", "dismissed"],
+    )
+    n_list.add_argument("--limit", type=int, default=20)
+    for act in ("read", "ack", "dismiss"):
+        p = notif_sub.add_parser(act, help=f"Mark notification {act}")
+        p.add_argument("notification_id")
+
+    # digest
+    dig = sub.add_parser("digest", help="Generate a daily or weekly digest")
+    dig.add_argument("--period", default="daily", choices=["daily", "weekly"])
+
+    return parser
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = build_parser()
+    args = parser.parse_args(argv)
+    if not args.command:
+        parser.print_help()
+        return 0
+
+    store = _get_store()
+    result: Any = {}
+    if args.command == "monitor":
+        if args.monitor_cmd == "run-once":
+            worker = MonitoringWorker(store)
+            result = asyncio.run(worker.run_due_once())
+        elif args.monitor_cmd == "start":
+            worker = MonitoringWorker(
+                store,
+                poll_interval_seconds=args.interval,
+                max_concurrency=args.concurrency,
+            )
+            asyncio.run(worker.run_forever())
+            result = {"status": "stopped"}
+        elif args.monitor_cmd == "status":
+            result = {
+                "saved_searches": store.list_saved_searches(),
+                "recent_runs": store.list_monitoring_runs(limit=20),
+            }
+    elif args.command == "searches":
+        if args.searches_cmd == "list":
+            result = {"saved_searches": store.list_saved_searches()}
+        elif args.searches_cmd == "add":
+            result = store.upsert_saved_search(
+                name=args.name,
+                query=args.query,
+                location=args.location,
+                profile_name=args.profile,
+                interval_minutes=args.interval,
+                min_score=args.min_score,
+            )
+        elif args.searches_cmd == "pause":
+            result = {"updated": store.set_saved_search_state(args.name, paused=True)}
+        elif args.searches_cmd == "resume":
+            result = {"updated": store.set_saved_search_state(args.name, paused=False)}
+        elif args.searches_cmd == "delete":
+            result = {"deleted": store.delete_saved_search(args.name)}
+    elif args.command == "notifications":
+        if args.notif_cmd == "list":
+            result = {
+                "notifications": store.list_notifications(
+                    status=args.status, limit=args.limit
+                )
+            }
+        else:
+            status_map = {"read": "read", "ack": "acknowledged", "dismiss": "dismissed"}
+            result = {
+                "updated": store.update_notification_status(
+                    args.notification_id, status_map[args.notif_cmd]
+                )
+            }
+    elif args.command == "digest":
+        engine = NotificationEngine(store)
+        result = engine.generate_digest(period=args.period, emit_to_inbox=True)
+
+    print(json.dumps(result, indent=2, default=str))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

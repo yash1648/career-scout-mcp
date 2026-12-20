@@ -114,7 +114,7 @@ def test_migration_failure_rolls_back_then_reopens(tmp_path: Path, monkeypatch) 
         )
     for _ in range(2):
         store = SqliteStore(db)
-        assert store.schema_version() == 5
+        assert store.schema_version() == 6
         assert store.load_job("k1") and store.load_profile("p")
         assert store.load_seen_urls() == {"https://example.com/j1"}
         store.close()

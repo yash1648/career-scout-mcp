@@ -71,13 +71,17 @@ async def test_mcp_resources_and_templates_through_lifespan(
     assert apps_data["total"] == 1
     assert apps_data["counts_by_status"]["applied"] == 1
 
-    job_res = await asyncio.wait_for(server.mcp.read_resource(f"career://jobs/{job_key}"), 5)
+    job_res = await asyncio.wait_for(
+        server.mcp.read_resource(f"career://jobs/{job_key}"), 5
+    )
     job_data = json.loads(job_res[0].content)
     assert "\x00" not in job_data["description"]
     assert len(job_data["description"]) <= 4096
 
     with pytest.raises(Exception, match="Error creating resource|Job not found"):
-        await asyncio.wait_for(server.mcp.read_resource("career://jobs/not-a-valid-id"), 5)
+        await asyncio.wait_for(
+            server.mcp.read_resource("career://jobs/not-a-valid-id"), 5
+        )
     with pytest.raises(Exception, match="Error creating resource|Job not found"):
         await asyncio.wait_for(server.mcp.read_resource(f"career://jobs/{'f' * 64}"), 5)
 
@@ -98,10 +102,12 @@ async def test_mcp_prompts_and_tools_unchanged() -> None:
         5,
     )
     assert "find_jobs_for_resume" in p1.messages[0].content.text
-    p2 = await asyncio.wait_for(server.mcp.get_prompt("application_followup_check", {}), 5)
+    p2 = await asyncio.wait_for(
+        server.mcp.get_prompt("application_followup_check", {}), 5
+    )
     assert "get_follow_ups" in p2.messages[0].content.text
 
     tools = await server.mcp.list_tools()
-    assert len(tools) == 16
+    assert len(tools) == 19
     for t in tools:
         assert "ctx" not in ((t.input_schema or {}).get("properties") or {})

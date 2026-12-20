@@ -23,7 +23,7 @@ from career_scout.models import (
 
 logger = logging.getLogger(__name__)
 
-SQLITE_SCHEMA_VERSION = 5
+SQLITE_SCHEMA_VERSION = 6
 
 _SCHEMA_SQL = """
 CREATE TABLE IF NOT EXISTS jobs (
@@ -192,6 +192,113 @@ CREATE TABLE IF NOT EXISTS source_sync_state (
     postings_count INTEGER NOT NULL DEFAULT 0,
     updated_at TEXT NOT NULL
 );
+
+CREATE TABLE IF NOT EXISTS saved_searches (
+    search_id TEXT PRIMARY KEY,
+    name TEXT NOT NULL UNIQUE,
+    profile_name TEXT NOT NULL DEFAULT 'default',
+    query TEXT NOT NULL,
+    skills_json TEXT NOT NULL DEFAULT '[]',
+    location TEXT,
+    seniority TEXT,
+    employment_type TEXT,
+    explicit_sources_json TEXT,
+    min_score REAL NOT NULL DEFAULT 0.0,
+    include_review_required INTEGER NOT NULL DEFAULT 0,
+    interval_minutes INTEGER NOT NULL DEFAULT 360,
+    enabled INTEGER NOT NULL DEFAULT 1,
+    paused INTEGER NOT NULL DEFAULT 0,
+    notify_on_new INTEGER NOT NULL DEFAULT 1,
+    notify_on_review INTEGER NOT NULL DEFAULT 0,
+    notify_on_change INTEGER NOT NULL DEFAULT 0,
+    initial_digest INTEGER NOT NULL DEFAULT 0,
+    baseline_completed INTEGER NOT NULL DEFAULT 0,
+    last_run_at TEXT,
+    next_run_at TEXT,
+    consecutive_failures INTEGER NOT NULL DEFAULT 0,
+    backoff_until TEXT,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_saved_searches_due ON saved_searches(enabled, paused, next_run_at);
+
+CREATE TABLE IF NOT EXISTS monitoring_runs (
+    run_id TEXT PRIMARY KEY,
+    search_id TEXT NOT NULL REFERENCES saved_searches(search_id) ON DELETE CASCADE,
+    worker_id TEXT NOT NULL,
+    status TEXT NOT NULL,
+    started_at TEXT NOT NULL,
+    finished_at TEXT,
+    jobs_fetched INTEGER NOT NULL DEFAULT 0,
+    new_count INTEGER NOT NULL DEFAULT 0,
+    changed_count INTEGER NOT NULL DEFAULT 0,
+    closed_count INTEGER NOT NULL DEFAULT 0,
+    newly_eligible_count INTEGER NOT NULL DEFAULT 0,
+    error TEXT
+);
+
+CREATE INDEX IF NOT EXISTS idx_monitoring_runs_search ON monitoring_runs(search_id, started_at DESC);
+
+CREATE TABLE IF NOT EXISTS scheduler_leases (
+    search_id TEXT PRIMARY KEY REFERENCES saved_searches(search_id) ON DELETE CASCADE,
+    worker_id TEXT NOT NULL,
+    acquired_at TEXT NOT NULL,
+    expires_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS search_observations (
+    search_id TEXT NOT NULL REFERENCES saved_searches(search_id) ON DELETE CASCADE,
+    canonical_url TEXT NOT NULL,
+    job_key TEXT,
+    content_hash TEXT,
+    eligibility TEXT NOT NULL DEFAULT 'unknown',
+    score REAL NOT NULL DEFAULT 0.0,
+    verify_status TEXT,
+    first_observed_at TEXT NOT NULL,
+    last_observed_at TEXT NOT NULL,
+    PRIMARY KEY (search_id, canonical_url)
+);
+
+CREATE TABLE IF NOT EXISTS notification_outbox (
+    notification_id TEXT PRIMARY KEY,
+    dedup_key TEXT NOT NULL UNIQUE,
+    event_type TEXT NOT NULL,
+    destination TEXT NOT NULL DEFAULT 'local',
+    search_id TEXT,
+    title TEXT NOT NULL,
+    body TEXT NOT NULL,
+    payload_json TEXT NOT NULL DEFAULT '{}',
+    status TEXT NOT NULL DEFAULT 'unread',
+    delivery_status TEXT NOT NULL DEFAULT 'delivered',
+    attempt_count INTEGER NOT NULL DEFAULT 0,
+    next_attempt_at TEXT,
+    delivered_at TEXT,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_notification_outbox_status ON notification_outbox(status, created_at DESC);
+
+CREATE TABLE IF NOT EXISTS notification_attempts (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    notification_id TEXT NOT NULL REFERENCES notification_outbox(notification_id) ON DELETE CASCADE,
+    destination TEXT NOT NULL,
+    status TEXT NOT NULL,
+    error TEXT,
+    attempted_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS notification_preferences (
+    pref_key TEXT PRIMARY KEY,
+    desktop_enabled INTEGER NOT NULL DEFAULT 0,
+    quiet_hours_start TEXT,
+    quiet_hours_end TEXT,
+    timezone_name TEXT NOT NULL DEFAULT 'UTC',
+    digest_frequency TEXT NOT NULL DEFAULT 'daily',
+    last_digest_at TEXT,
+    updated_at TEXT NOT NULL
+);
 """
 
 
@@ -257,6 +364,8 @@ class SqliteStore:
                         self._migrate_v3_to_v4_locked()
                     if version < 5:
                         self._migrate_v4_to_v5_locked()
+                    if version < 6:
+                        self._migrate_v5_to_v6_locked()
                     self._conn.execute(f"PRAGMA user_version = {SQLITE_SCHEMA_VERSION}")
                     self._conn.execute("COMMIT")
                 except Exception:
@@ -370,6 +479,123 @@ class SqliteStore:
             )
             """
         )
+
+    def _migrate_v5_to_v6_locked(self) -> None:
+        statements = (
+            """
+            CREATE TABLE IF NOT EXISTS saved_searches (
+                search_id TEXT PRIMARY KEY,
+                name TEXT NOT NULL UNIQUE,
+                profile_name TEXT NOT NULL DEFAULT 'default',
+                query TEXT NOT NULL,
+                skills_json TEXT NOT NULL DEFAULT '[]',
+                location TEXT,
+                seniority TEXT,
+                employment_type TEXT,
+                explicit_sources_json TEXT,
+                min_score REAL NOT NULL DEFAULT 0.0,
+                include_review_required INTEGER NOT NULL DEFAULT 0,
+                interval_minutes INTEGER NOT NULL DEFAULT 360,
+                enabled INTEGER NOT NULL DEFAULT 1,
+                paused INTEGER NOT NULL DEFAULT 0,
+                notify_on_new INTEGER NOT NULL DEFAULT 1,
+                notify_on_review INTEGER NOT NULL DEFAULT 0,
+                notify_on_change INTEGER NOT NULL DEFAULT 0,
+                initial_digest INTEGER NOT NULL DEFAULT 0,
+                baseline_completed INTEGER NOT NULL DEFAULT 0,
+                last_run_at TEXT,
+                next_run_at TEXT,
+                consecutive_failures INTEGER NOT NULL DEFAULT 0,
+                backoff_until TEXT,
+                created_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL
+            )
+            """,
+            "CREATE INDEX IF NOT EXISTS idx_saved_searches_due ON saved_searches(enabled, paused, next_run_at)",
+            """
+            CREATE TABLE IF NOT EXISTS monitoring_runs (
+                run_id TEXT PRIMARY KEY,
+                search_id TEXT NOT NULL REFERENCES saved_searches(search_id) ON DELETE CASCADE,
+                worker_id TEXT NOT NULL,
+                status TEXT NOT NULL,
+                started_at TEXT NOT NULL,
+                finished_at TEXT,
+                jobs_fetched INTEGER NOT NULL DEFAULT 0,
+                new_count INTEGER NOT NULL DEFAULT 0,
+                changed_count INTEGER NOT NULL DEFAULT 0,
+                closed_count INTEGER NOT NULL DEFAULT 0,
+                newly_eligible_count INTEGER NOT NULL DEFAULT 0,
+                error TEXT
+            )
+            """,
+            "CREATE INDEX IF NOT EXISTS idx_monitoring_runs_search ON monitoring_runs(search_id, started_at DESC)",
+            """
+            CREATE TABLE IF NOT EXISTS scheduler_leases (
+                search_id TEXT PRIMARY KEY REFERENCES saved_searches(search_id) ON DELETE CASCADE,
+                worker_id TEXT NOT NULL,
+                acquired_at TEXT NOT NULL,
+                expires_at TEXT NOT NULL
+            )
+            """,
+            """
+            CREATE TABLE IF NOT EXISTS search_observations (
+                search_id TEXT NOT NULL REFERENCES saved_searches(search_id) ON DELETE CASCADE,
+                canonical_url TEXT NOT NULL,
+                job_key TEXT,
+                content_hash TEXT,
+                eligibility TEXT NOT NULL DEFAULT 'unknown',
+                score REAL NOT NULL DEFAULT 0.0,
+                verify_status TEXT,
+                first_observed_at TEXT NOT NULL,
+                last_observed_at TEXT NOT NULL,
+                PRIMARY KEY (search_id, canonical_url)
+            )
+            """,
+            """
+            CREATE TABLE IF NOT EXISTS notification_outbox (
+                notification_id TEXT PRIMARY KEY,
+                dedup_key TEXT NOT NULL UNIQUE,
+                event_type TEXT NOT NULL,
+                destination TEXT NOT NULL DEFAULT 'local',
+                search_id TEXT,
+                title TEXT NOT NULL,
+                body TEXT NOT NULL,
+                payload_json TEXT NOT NULL DEFAULT '{}',
+                status TEXT NOT NULL DEFAULT 'unread',
+                delivery_status TEXT NOT NULL DEFAULT 'delivered',
+                attempt_count INTEGER NOT NULL DEFAULT 0,
+                next_attempt_at TEXT,
+                delivered_at TEXT,
+                created_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL
+            )
+            """,
+            "CREATE INDEX IF NOT EXISTS idx_notification_outbox_status ON notification_outbox(status, created_at DESC)",
+            """
+            CREATE TABLE IF NOT EXISTS notification_attempts (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                notification_id TEXT NOT NULL REFERENCES notification_outbox(notification_id) ON DELETE CASCADE,
+                destination TEXT NOT NULL,
+                status TEXT NOT NULL,
+                error TEXT,
+                attempted_at TEXT NOT NULL
+            )
+            """,
+            """
+            CREATE TABLE IF NOT EXISTS notification_preferences (
+                pref_key TEXT PRIMARY KEY,
+                desktop_enabled INTEGER NOT NULL DEFAULT 0,
+                quiet_hours_start TEXT,
+                quiet_hours_end TEXT,
+                timezone_name TEXT NOT NULL DEFAULT 'UTC',
+                digest_frequency TEXT NOT NULL DEFAULT 'daily',
+                last_digest_at TEXT,
+                updated_at TEXT NOT NULL
+            )
+            """,
+        )
+        for stmt in statements:
+            self._conn.execute(stmt)
 
     def _migrate_v2_to_v3_locked(self) -> None:
         app_cols = {
@@ -1608,6 +1834,682 @@ class SqliteStore:
     def close(self) -> None:
         with self._lock, suppress(sqlite3.Error):
             self._conn.close()
+
+    # ── v0.5.0 Saved Searches, Leases, Monitoring Runs & Notifications ─────
+
+    @staticmethod
+    def _decode_saved_search(row: sqlite3.Row) -> dict[str, Any]:
+        d = dict(row)
+        d["enabled"] = bool(d["enabled"])
+        d["paused"] = bool(d["paused"])
+        d["include_review_required"] = bool(d["include_review_required"])
+        d["notify_on_new"] = bool(d["notify_on_new"])
+        d["notify_on_review"] = bool(d["notify_on_review"])
+        d["notify_on_change"] = bool(d["notify_on_change"])
+        d["initial_digest"] = bool(d["initial_digest"])
+        d["baseline_completed"] = bool(d["baseline_completed"])
+        try:
+            d["skills"] = json.loads(d.pop("skills_json", "[]") or "[]")
+        except (TypeError, json.JSONDecodeError):
+            d["skills"] = []
+        raw_sources = d.pop("explicit_sources_json", None)
+        try:
+            d["explicit_sources"] = (
+                json.loads(raw_sources) if raw_sources is not None else None
+            )
+        except (TypeError, json.JSONDecodeError):
+            d["explicit_sources"] = None
+        return d
+
+    def upsert_saved_search(
+        self,
+        *,
+        name: str,
+        query: str,
+        profile_name: str = "default",
+        skills: list[str] | None = None,
+        location: str | None = None,
+        seniority: str | None = None,
+        employment_type: str | None = None,
+        explicit_sources: list[str] | None = None,
+        min_score: float = 0.0,
+        include_review_required: bool = False,
+        interval_minutes: int = 360,
+        enabled: bool = True,
+        paused: bool = False,
+        notify_on_new: bool = True,
+        notify_on_review: bool = False,
+        notify_on_change: bool = False,
+        initial_digest: bool = False,
+        current_time: datetime | None = None,
+    ) -> dict[str, Any]:
+        cleaned_name = name.strip()
+        cleaned_query = query.strip()
+        if not cleaned_name:
+            raise ValueError("Saved search name must not be empty.")
+        if not cleaned_query:
+            raise ValueError("Saved search query must not be empty.")
+        if interval_minutes < 15:
+            raise ValueError("interval_minutes must be at least 15 minutes.")
+        if not (0.0 <= min_score <= 100.0):
+            raise ValueError("min_score must be between 0 and 100.")
+
+        now_dt = to_utc(current_time) if current_time else now_utc()
+        now_iso = now_dt.isoformat()
+        search_id = hashlib.sha256(cleaned_name.lower().encode("utf-8")).hexdigest()[
+            :16
+        ]
+        skills_json = json.dumps(list(skills or []))
+        sources_json = (
+            json.dumps(explicit_sources) if explicit_sources is not None else None
+        )
+
+        with self._lock:
+            self._conn.execute("BEGIN")
+            try:
+                self._conn.execute(
+                    """
+                    INSERT INTO saved_searches(
+                        search_id, name, profile_name, query, skills_json, location,
+                        seniority, employment_type, explicit_sources_json, min_score,
+                        include_review_required, interval_minutes, enabled, paused,
+                        notify_on_new, notify_on_review, notify_on_change, initial_digest,
+                        next_run_at, created_at, updated_at
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    ON CONFLICT(name) DO UPDATE SET
+                        profile_name = excluded.profile_name,
+                        query = excluded.query,
+                        skills_json = excluded.skills_json,
+                        location = excluded.location,
+                        seniority = excluded.seniority,
+                        employment_type = excluded.employment_type,
+                        explicit_sources_json = excluded.explicit_sources_json,
+                        min_score = excluded.min_score,
+                        include_review_required = excluded.include_review_required,
+                        interval_minutes = excluded.interval_minutes,
+                        enabled = excluded.enabled,
+                        paused = excluded.paused,
+                        notify_on_new = excluded.notify_on_new,
+                        notify_on_review = excluded.notify_on_review,
+                        notify_on_change = excluded.notify_on_change,
+                        initial_digest = excluded.initial_digest,
+                        updated_at = excluded.updated_at
+                    """,
+                    (
+                        search_id,
+                        cleaned_name,
+                        profile_name.strip() or "default",
+                        cleaned_query,
+                        skills_json,
+                        location,
+                        seniority,
+                        employment_type,
+                        sources_json,
+                        float(min_score),
+                        int(include_review_required),
+                        int(interval_minutes),
+                        int(enabled),
+                        int(paused),
+                        int(notify_on_new),
+                        int(notify_on_review),
+                        int(notify_on_change),
+                        int(initial_digest),
+                        now_iso,
+                        now_iso,
+                        now_iso,
+                    ),
+                )
+                row = self._conn.execute(
+                    "SELECT * FROM saved_searches WHERE name = ?",
+                    (cleaned_name,),
+                ).fetchone()
+                self._conn.execute("COMMIT")
+            except Exception:
+                self._conn.execute("ROLLBACK")
+                raise
+        return self._decode_saved_search(row) if row is not None else {}
+
+    def get_saved_search(self, name_or_id: str) -> dict[str, Any] | None:
+        with self._lock:
+            row = self._conn.execute(
+                "SELECT * FROM saved_searches WHERE search_id = ? OR name = ?",
+                (name_or_id, name_or_id),
+            ).fetchone()
+        return self._decode_saved_search(row) if row is not None else None
+
+    def list_saved_searches(
+        self, *, enabled_only: bool = False
+    ) -> list[dict[str, Any]]:
+        sql = "SELECT * FROM saved_searches"
+        if enabled_only:
+            sql += " WHERE enabled = 1"
+        sql += " ORDER BY name ASC"
+        with self._lock:
+            rows = self._conn.execute(sql).fetchall()
+        return [self._decode_saved_search(r) for r in rows]
+
+    def list_due_saved_searches(
+        self, *, current_time: datetime | None = None
+    ) -> list[dict[str, Any]]:
+        now_iso = (to_utc(current_time) if current_time else now_utc()).isoformat()
+        with self._lock:
+            rows = self._conn.execute(
+                """
+                SELECT * FROM saved_searches
+                WHERE enabled = 1 AND paused = 0
+                  AND (next_run_at IS NULL OR next_run_at <= ?)
+                  AND (backoff_until IS NULL OR backoff_until <= ?)
+                ORDER BY COALESCE(last_run_at, '') ASC, COALESCE(next_run_at, '') ASC
+                """,
+                (now_iso, now_iso),
+            ).fetchall()
+        return [self._decode_saved_search(r) for r in rows]
+
+    def set_saved_search_state(
+        self,
+        name_or_id: str,
+        *,
+        enabled: bool | None = None,
+        paused: bool | None = None,
+    ) -> bool:
+        updates: list[str] = ["updated_at = ?"]
+        params: list[Any] = [now_utc().isoformat()]
+        if enabled is not None:
+            updates.append("enabled = ?")
+            params.append(int(enabled))
+        if paused is not None:
+            updates.append("paused = ?")
+            params.append(int(paused))
+        params.extend([name_or_id, name_or_id])
+        with self._lock:
+            cur = self._conn.execute(
+                f"UPDATE saved_searches SET {', '.join(updates)} WHERE search_id = ? OR name = ?",
+                params,
+            )
+        return cur.rowcount > 0
+
+    def delete_saved_search(self, name_or_id: str) -> bool:
+        with self._lock:
+            cur = self._conn.execute(
+                "DELETE FROM saved_searches WHERE search_id = ? OR name = ?",
+                (name_or_id, name_or_id),
+            )
+        return cur.rowcount > 0
+
+    def update_saved_search_schedule(
+        self,
+        search_id: str,
+        *,
+        success: bool,
+        interval_minutes: int,
+        baseline_completed: bool | None = None,
+        current_time: datetime | None = None,
+    ) -> None:
+        now_dt = to_utc(current_time) if current_time else now_utc()
+        now_iso = now_dt.isoformat()
+        next_iso = (now_dt + timedelta(minutes=max(15, interval_minutes))).isoformat()
+        with self._lock:
+            row = self._conn.execute(
+                "SELECT consecutive_failures, baseline_completed FROM saved_searches WHERE search_id = ?",
+                (search_id,),
+            ).fetchone()
+            if row is None:
+                return
+            if success:
+                failures = 0
+                backoff_iso = None
+            else:
+                failures = int(row["consecutive_failures"] or 0) + 1
+                delay_s = min(3600, 60 * (2 ** min(failures - 1, 6)))
+                backoff_iso = (now_dt + timedelta(seconds=delay_s)).isoformat()
+            base_val = (
+                int(baseline_completed)
+                if baseline_completed is not None
+                else int(row["baseline_completed"] or 0)
+            )
+            self._conn.execute(
+                """
+                UPDATE saved_searches SET
+                    last_run_at = ?,
+                    next_run_at = ?,
+                    consecutive_failures = ?,
+                    backoff_until = ?,
+                    baseline_completed = ?,
+                    updated_at = ?
+                WHERE search_id = ?
+                """,
+                (
+                    now_iso,
+                    next_iso,
+                    failures,
+                    backoff_iso,
+                    base_val,
+                    now_iso,
+                    search_id,
+                ),
+            )
+
+    def acquire_search_lease(
+        self,
+        search_id: str,
+        worker_id: str,
+        *,
+        ttl_seconds: int = 300,
+        current_time: datetime | None = None,
+    ) -> bool:
+        """Atomically acquire or take over an expired lease for ``search_id``."""
+        now_dt = to_utc(current_time) if current_time else now_utc()
+        now_iso = now_dt.isoformat()
+        exp_iso = (now_dt + timedelta(seconds=max(1, ttl_seconds))).isoformat()
+        with self._lock:
+            self._conn.execute("BEGIN IMMEDIATE")
+            try:
+                existing = self._conn.execute(
+                    "SELECT worker_id, expires_at FROM scheduler_leases WHERE search_id = ?",
+                    (search_id,),
+                ).fetchone()
+                if existing is not None and existing["expires_at"] > now_iso:
+                    self._conn.execute("ROLLBACK")
+                    return False
+                self._conn.execute(
+                    """
+                    INSERT INTO scheduler_leases(search_id, worker_id, acquired_at, expires_at)
+                    VALUES (?, ?, ?, ?)
+                    ON CONFLICT(search_id) DO UPDATE SET
+                        worker_id = excluded.worker_id,
+                        acquired_at = excluded.acquired_at,
+                        expires_at = excluded.expires_at
+                    """,
+                    (search_id, worker_id, now_iso, exp_iso),
+                )
+                self._conn.execute("COMMIT")
+                return True
+            except Exception:
+                self._conn.execute("ROLLBACK")
+                raise
+
+    def verify_search_lease(
+        self,
+        search_id: str,
+        worker_id: str,
+        *,
+        current_time: datetime | None = None,
+    ) -> bool:
+        """Return True iff ``worker_id`` currently holds an unexpired lease for ``search_id``."""
+        now_iso = (to_utc(current_time) if current_time else now_utc()).isoformat()
+        with self._lock:
+            row = self._conn.execute(
+                "SELECT worker_id, expires_at FROM scheduler_leases WHERE search_id = ?",
+                (search_id,),
+            ).fetchone()
+        return (
+            row is not None
+            and row["worker_id"] == worker_id
+            and row["expires_at"] > now_iso
+        )
+
+    def renew_search_lease(
+        self,
+        search_id: str,
+        worker_id: str,
+        *,
+        ttl_seconds: int = 300,
+        current_time: datetime | None = None,
+    ) -> bool:
+        """Extend lease expiry iff ``worker_id`` still owns the active lease."""
+        now_dt = to_utc(current_time) if current_time else now_utc()
+        now_iso = now_dt.isoformat()
+        exp_iso = (now_dt + timedelta(seconds=max(1, ttl_seconds))).isoformat()
+        with self._lock:
+            cur = self._conn.execute(
+                """
+                UPDATE scheduler_leases
+                SET expires_at = ?
+                WHERE search_id = ? AND worker_id = ? AND expires_at > ?
+                """,
+                (exp_iso, search_id, worker_id, now_iso),
+            )
+        return cur.rowcount > 0
+
+    def release_search_lease(self, search_id: str, worker_id: str) -> None:
+        with self._lock:
+            self._conn.execute(
+                "DELETE FROM scheduler_leases WHERE search_id = ? AND worker_id = ?",
+                (search_id, worker_id),
+            )
+
+    def record_monitoring_run_start(
+        self,
+        run_id: str,
+        search_id: str,
+        worker_id: str,
+        *,
+        started_at: datetime | None = None,
+    ) -> None:
+        iso = (to_utc(started_at) if started_at else now_utc()).isoformat()
+        with self._lock:
+            self._conn.execute(
+                """
+                INSERT INTO monitoring_runs(run_id, search_id, worker_id, status, started_at)
+                VALUES (?, ?, ?, 'running', ?)
+                """,
+                (run_id, search_id, worker_id, iso),
+            )
+
+    def finish_monitoring_run(
+        self,
+        run_id: str,
+        *,
+        status: str,
+        jobs_fetched: int = 0,
+        new_count: int = 0,
+        changed_count: int = 0,
+        closed_count: int = 0,
+        newly_eligible_count: int = 0,
+        error: str | None = None,
+        finished_at: datetime | None = None,
+    ) -> None:
+        iso = (to_utc(finished_at) if finished_at else now_utc()).isoformat()
+        with self._lock:
+            self._conn.execute(
+                """
+                UPDATE monitoring_runs SET
+                    status = ?,
+                    finished_at = ?,
+                    jobs_fetched = ?,
+                    new_count = ?,
+                    changed_count = ?,
+                    closed_count = ?,
+                    newly_eligible_count = ?,
+                    error = ?
+                WHERE run_id = ?
+                """,
+                (
+                    status,
+                    iso,
+                    jobs_fetched,
+                    new_count,
+                    changed_count,
+                    closed_count,
+                    newly_eligible_count,
+                    error[:400] if error else None,
+                    run_id,
+                ),
+            )
+
+    def list_monitoring_runs(
+        self, *, search_id: str | None = None, limit: int = 20
+    ) -> list[dict[str, Any]]:
+        with self._lock:
+            if search_id:
+                rows = self._conn.execute(
+                    "SELECT * FROM monitoring_runs WHERE search_id = ? ORDER BY started_at DESC LIMIT ?",
+                    (search_id, max(1, limit)),
+                ).fetchall()
+            else:
+                rows = self._conn.execute(
+                    "SELECT * FROM monitoring_runs ORDER BY started_at DESC LIMIT ?",
+                    (max(1, limit),),
+                ).fetchall()
+        return [dict(r) for r in rows]
+
+    def get_search_observations(self, search_id: str) -> dict[str, dict[str, Any]]:
+        with self._lock:
+            rows = self._conn.execute(
+                "SELECT * FROM search_observations WHERE search_id = ?",
+                (search_id,),
+            ).fetchall()
+        return {str(r["canonical_url"]): dict(r) for r in rows}
+
+    def upsert_search_observation(
+        self,
+        *,
+        search_id: str,
+        canonical_url: str,
+        job_key: str | None,
+        content_hash: str | None,
+        eligibility: str,
+        score: float,
+        verify_status: str | None = None,
+        observed_at: datetime | None = None,
+    ) -> None:
+        iso = (to_utc(observed_at) if observed_at else now_utc()).isoformat()
+        with self._lock:
+            self._conn.execute(
+                """
+                INSERT INTO search_observations(
+                    search_id, canonical_url, job_key, content_hash, eligibility,
+                    score, verify_status, first_observed_at, last_observed_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT(search_id, canonical_url) DO UPDATE SET
+                    job_key = COALESCE(excluded.job_key, search_observations.job_key),
+                    content_hash = excluded.content_hash,
+                    eligibility = excluded.eligibility,
+                    score = excluded.score,
+                    verify_status = COALESCE(excluded.verify_status, search_observations.verify_status),
+                    last_observed_at = excluded.last_observed_at
+                """,
+                (
+                    search_id,
+                    canonical_url,
+                    job_key,
+                    content_hash,
+                    eligibility,
+                    float(score),
+                    verify_status,
+                    iso,
+                    iso,
+                ),
+            )
+
+    def enqueue_notification(
+        self,
+        *,
+        dedup_key: str,
+        event_type: str,
+        title: str,
+        body: str,
+        destination: str = "local",
+        search_id: str | None = None,
+        payload: dict[str, Any] | None = None,
+        delivery_status: str = "delivered",
+        created_at: datetime | None = None,
+    ) -> tuple[dict[str, Any], bool]:
+        """Insert a notification idempotently by ``dedup_key``. Returns ``(row, created)``."""
+        now_iso = (to_utc(created_at) if created_at else now_utc()).isoformat()
+        notif_id = hashlib.sha256(dedup_key.encode("utf-8")).hexdigest()[:20]
+        delivered_iso = now_iso if delivery_status == "delivered" else None
+        payload_json = json.dumps(payload or {}, sort_keys=True)
+        with self._lock:
+            cur = self._conn.execute(
+                """
+                INSERT OR IGNORE INTO notification_outbox(
+                    notification_id, dedup_key, event_type, destination, search_id,
+                    title, body, payload_json, status, delivery_status,
+                    attempt_count, delivered_at, created_at, updated_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'unread', ?, ?, ?, ?, ?)
+                """,
+                (
+                    notif_id,
+                    dedup_key,
+                    event_type,
+                    destination,
+                    search_id,
+                    title[:300],
+                    body[:2000],
+                    payload_json,
+                    delivery_status,
+                    1 if delivery_status == "delivered" else 0,
+                    delivered_iso,
+                    now_iso,
+                    now_iso,
+                ),
+            )
+            row = self._conn.execute(
+                "SELECT * FROM notification_outbox WHERE dedup_key = ?",
+                (dedup_key,),
+            ).fetchone()
+        out = dict(row) if row is not None else {}
+        if "payload_json" in out:
+            try:
+                out["payload"] = json.loads(out.pop("payload_json") or "{}")
+            except (TypeError, json.JSONDecodeError):
+                out["payload"] = {}
+        return out, cur.rowcount > 0
+
+    def list_notifications(
+        self,
+        *,
+        status: str | None = None,
+        limit: int = 50,
+    ) -> list[dict[str, Any]]:
+        with self._lock:
+            if status:
+                rows = self._conn.execute(
+                    "SELECT * FROM notification_outbox WHERE status = ? ORDER BY created_at DESC LIMIT ?",
+                    (status, max(1, limit)),
+                ).fetchall()
+            else:
+                rows = self._conn.execute(
+                    "SELECT * FROM notification_outbox ORDER BY created_at DESC LIMIT ?",
+                    (max(1, limit),),
+                ).fetchall()
+        out: list[dict[str, Any]] = []
+        for r in rows:
+            d = dict(r)
+            try:
+                d["payload"] = json.loads(d.pop("payload_json") or "{}")
+            except (TypeError, json.JSONDecodeError):
+                d["payload"] = {}
+            out.append(d)
+        return out
+
+    def update_notification_status(self, notification_id: str, status: str) -> bool:
+        if status not in ("unread", "read", "acknowledged", "dismissed"):
+            raise ValueError(f"Invalid notification status: {status!r}")
+        now_iso = now_utc().isoformat()
+        with self._lock:
+            cur = self._conn.execute(
+                "UPDATE notification_outbox SET status = ?, updated_at = ? WHERE notification_id = ?",
+                (status, now_iso, notification_id),
+            )
+        return cur.rowcount > 0
+
+    def record_notification_attempt(
+        self,
+        notification_id: str,
+        *,
+        destination: str,
+        status: str,
+        delivery_status: str,
+        error: str | None = None,
+        next_attempt_at: datetime | None = None,
+        attempted_at: datetime | None = None,
+    ) -> None:
+        iso = (to_utc(attempted_at) if attempted_at else now_utc()).isoformat()
+        next_iso = to_utc(next_attempt_at).isoformat() if next_attempt_at else None
+        deliv_iso = iso if delivery_status == "delivered" else None
+        with self._lock:
+            self._conn.execute("BEGIN")
+            try:
+                self._conn.execute(
+                    """
+                    INSERT INTO notification_attempts(notification_id, destination, status, error, attempted_at)
+                    VALUES (?, ?, ?, ?, ?)
+                    """,
+                    (
+                        notification_id,
+                        destination,
+                        status,
+                        error[:300] if error else None,
+                        iso,
+                    ),
+                )
+                self._conn.execute(
+                    """
+                    UPDATE notification_outbox SET
+                        delivery_status = ?,
+                        attempt_count = attempt_count + 1,
+                        next_attempt_at = ?,
+                        delivered_at = COALESCE(?, delivered_at),
+                        updated_at = ?
+                    WHERE notification_id = ?
+                    """,
+                    (delivery_status, next_iso, deliv_iso, iso, notification_id),
+                )
+                self._conn.execute("COMMIT")
+            except Exception:
+                self._conn.execute("ROLLBACK")
+                raise
+
+    def get_notification_preferences(self) -> dict[str, Any]:
+        with self._lock:
+            row = self._conn.execute(
+                "SELECT * FROM notification_preferences WHERE pref_key = 'default'"
+            ).fetchone()
+        if row is None:
+            return {
+                "pref_key": "default",
+                "desktop_enabled": False,
+                "quiet_hours_start": None,
+                "quiet_hours_end": None,
+                "timezone_name": "UTC",
+                "digest_frequency": "daily",
+                "last_digest_at": None,
+            }
+        d = dict(row)
+        d["desktop_enabled"] = bool(d["desktop_enabled"])
+        return d
+
+    def update_notification_preferences(
+        self,
+        *,
+        desktop_enabled: bool | None = None,
+        quiet_hours_start: str | None = None,
+        quiet_hours_end: str | None = None,
+        timezone_name: str | None = None,
+        digest_frequency: str | None = None,
+        last_digest_at: datetime | None = None,
+    ) -> dict[str, Any]:
+        curr = self.get_notification_preferences()
+        now_iso = now_utc().isoformat()
+        d_en = curr["desktop_enabled"] if desktop_enabled is None else desktop_enabled
+        q_start = (
+            curr["quiet_hours_start"]
+            if quiet_hours_start is None
+            else quiet_hours_start
+        )
+        q_end = curr["quiet_hours_end"] if quiet_hours_end is None else quiet_hours_end
+        tz = curr["timezone_name"] if timezone_name is None else timezone_name
+        freq = (
+            curr["digest_frequency"] if digest_frequency is None else digest_frequency
+        )
+        if freq not in ("daily", "weekly", "off"):
+            raise ValueError("digest_frequency must be 'daily', 'weekly', or 'off'")
+        l_dig = (
+            to_utc(last_digest_at).isoformat()
+            if last_digest_at is not None
+            else curr["last_digest_at"]
+        )
+        with self._lock:
+            self._conn.execute(
+                """
+                INSERT INTO notification_preferences(
+                    pref_key, desktop_enabled, quiet_hours_start, quiet_hours_end,
+                    timezone_name, digest_frequency, last_digest_at, updated_at
+                ) VALUES ('default', ?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT(pref_key) DO UPDATE SET
+                    desktop_enabled = excluded.desktop_enabled,
+                    quiet_hours_start = excluded.quiet_hours_start,
+                    quiet_hours_end = excluded.quiet_hours_end,
+                    timezone_name = excluded.timezone_name,
+                    digest_frequency = excluded.digest_frequency,
+                    last_digest_at = excluded.last_digest_at,
+                    updated_at = excluded.updated_at
+                """,
+                (int(d_en), q_start, q_end, tz, freq, l_dig, now_iso),
+            )
+        return self.get_notification_preferences()
 
 
 _STORE_LOCK = threading.Lock()

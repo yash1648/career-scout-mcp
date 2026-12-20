@@ -1,0 +1,13 @@
+[Unit]
+Description=career-scout-mcp Job Monitoring Worker
+After=network-online.target
+
+[Service]
+Type=simple
+ExecStart=%h/.local/bin/career-scout-mcp monitor start --interval 3600
+Restart=on-failure
+RestartSec=30
+Environment=CAREER_SCOUT_DISABLE_BROWSER=1
+
+[Install]
+WantedBy=default.target

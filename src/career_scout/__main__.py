@@ -43,8 +43,14 @@ def _load_server_runner() -> Callable[[], None]:
     return runner
 
 
-def main() -> None:
-    """Run the career-scout MCP server over stdio."""
+def main(argv: list[str] | None = None) -> None:
+    """Run the career-scout MCP server over stdio, or dispatch CLI subcommands."""
+    args = list(sys.argv[1:] if argv is None else argv)
+    if args:
+        from career_scout.cli import main as cli_main
+
+        sys.exit(cli_main(args))
+
     runner = _load_server_runner()
     try:
         runner()

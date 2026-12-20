@@ -8,8 +8,9 @@ A production-quality MCP server that performs the entire job-hunting pipeline en
 - **Multi-Portal Search**: 9 core HTTP/RSS portals (Remotive, Arbeitnow, Jobicy, RemoteOK, Himalayas `/search`, Freshersworld, Hasjob, Hirist, WeWorkRemotely) + skill-routed Python.org RSS + configurable ATS boards (`ats_boards`: Greenhouse, Lever, Ashby, Workable, SmartRecruiters, Recruitee, Personio, Rippling, Breezy) + deterministic source routing (`source_router.py`) + incremental TTL/304 caching (`incremental.py`) + optional Adzuna + Exa web search + default-off optional/browser sources (`instahyre` 404 live, `naukri`, `foundit`, `bayt`, `linkedin`, `browser`)
 - **Intelligent Eligibility & Ranking**: Explicit geographic/remote-region & seniority eligibility assessment (`eligible`, `incompatible`, `unknown`), unified boundary-aware skill matching (`C`, `R`, `Go`, `C++`, `C#`, `.NET`), experience-band compatibility, recency decay
 - **Structured Verification**: Separates `listing_status` (`confirmed_live`, `confirmed_closed`, `spa_content_unavailable`, etc.) from `application_status` (`accessible`, `login_required`, `blocked`, etc.) with connection-time SSRF/redirect IP validation (`net_security.py`) and streaming byte caps
-- **SQLite WAL + FTS5 Cache (v5)**: `~/.cache/career-scout/career_scout.db` (`0700`/`0600` permissions) with `first_seen_at`/`last_seen_at`/`closed_at`/`job_changes` lifecycle tracking, `source_sync_state`, `ats_registry` (with provenance-validated `curated_ats_registry.json` & `scripts/validate_ats_registry.py`), `application_events` history, and transactional JSON import
-- **MCP Tools**: 16 tools exposed via stdio transport with `AppContext` lifespan DI and complete `ToolAnnotations`
+- **SQLite WAL + FTS5 Cache (v6)**: `~/.cache/career-scout/career_scout.db` (`0700`/`0600` permissions) with `first_seen_at`/`last_seen_at`/`closed_at`/`job_changes` lifecycle tracking, `source_sync_state`, `ats_registry`, `saved_searches`, `monitoring_runs`, `scheduler_leases`, `notification_outbox`, and transactional JSON import
+- **Proactive Monitoring & Notifications**: Explicit CLI worker (`career-scout-mcp monitor start|run-once|status`), saved searches, daily/weekly digests, DST-safe quiet hours, and optional `notify-send` desktop alerts (never starts automatically; cannot monitor while worker is stopped or host is offline)
+- **MCP Tools**: 19 tools exposed via stdio transport with `AppContext` lifespan DI and complete `ToolAnnotations`
 
 ## Installation
 
@@ -38,6 +39,16 @@ Requires:
 ```bash
 # Start the MCP server (stdio transport)
 uv run career-scout-mcp
+
+# Manage saved searches & run monitoring explicitly (CLI)
+uv run career-scout-mcp searches add --name india-py --query "python intern" --location "India" --interval 360
+uv run career-scout-mcp monitor run-once
+uv run career-scout-mcp notifications list
+uv run career-scout-mcp digest --period daily
+
+# Optional Linux user systemd service (manual install only):
+# cp docs/systemd/career-scout-monitor.service ~/.config/systemd/user/
+# systemctl --user enable --now career-scout-monitor.service
 
 # Or use the tools directly from Python
 from career_scout.server import find_jobs_for_resume

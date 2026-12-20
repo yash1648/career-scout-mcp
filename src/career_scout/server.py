@@ -2651,6 +2651,265 @@ async def manage_ats_boards(
         return {"success": False, "error": f"Unsupported action: {action}"}
 
 
+@mcp.tool(
+    title="Manage Saved Searches",
+    description="Create, list, pause, resume, enable, disable, delete, or inspect persistent saved searches and monitoring runs.",
+    annotations=ToolAnnotations(
+        read_only_hint=False,
+        destructive_hint=False,
+        idempotent_hint=True,
+        open_world_hint=False,
+    ),
+)
+async def manage_saved_searches(
+    action: Literal[
+        "list", "save", "pause", "resume", "enable", "disable", "delete", "status"
+    ] = Field(default="list", description="Saved search management action"),
+    name: str | None = Field(default=None, description="Unique saved search name"),
+    query: str | None = Field(default=None, description="Search query string"),
+    location: str | None = Field(default=None, description="Optional target location"),
+    profile_name: str = Field(
+        default="default", description="Associated resume profile name"
+    ),
+    interval_minutes: int = Field(
+        default=360,
+        ge=15,
+        le=10080,
+        description="Monitoring interval in minutes (>= 15)",
+    ),
+    min_score: float = Field(
+        default=0.0, ge=0.0, le=100.0, description="Minimum fit score"
+    ),
+    include_review_required: bool = Field(
+        default=False,
+        description="Track review-required (unknown eligibility) opportunities",
+    ),
+    initial_digest: bool = Field(
+        default=False,
+        description="Emit alerts on the first baseline run (default False)",
+    ),
+    ctx: Context[AppContext] = None,
+) -> dict[str, Any]:
+    """Manage persistent saved searches and inspect monitoring run history."""
+    async with _resolve_app_context(ctx) as app_ctx:
+        from career_scout.sqlite_store import get_sqlite_store
+
+        store = get_sqlite_store(app_ctx.cache_root)
+        act = _unwrap_field(action)
+        nm = _unwrap_field(name)
+        q = _unwrap_field(query)
+        loc = _unwrap_field(location)
+        prof = _unwrap_field(profile_name)
+        interval = _unwrap_field(interval_minutes)
+        mscore = _unwrap_field(min_score)
+        inc_rev = bool(_unwrap_field(include_review_required))
+        init_dig = bool(_unwrap_field(initial_digest))
+
+        if act == "list":
+            searches = store.list_saved_searches()
+            return {"success": True, "count": len(searches), "saved_searches": searches}
+        if act == "status":
+            searches = store.list_saved_searches()
+            runs = store.list_monitoring_runs(limit=20)
+            return {
+                "success": True,
+                "saved_searches": searches,
+                "recent_runs": runs,
+            }
+        if act == "save":
+            if not nm or not q:
+                return {
+                    "success": False,
+                    "error": "'name' and 'query' are required for action='save'.",
+                }
+            try:
+                saved = store.upsert_saved_search(
+                    name=nm,
+                    query=q,
+                    location=loc,
+                    profile_name=prof,
+                    interval_minutes=int(interval),
+                    min_score=float(mscore),
+                    include_review_required=inc_rev,
+                    initial_digest=init_dig,
+                )
+            except ValueError as exc:
+                return {"success": False, "error": str(exc)}
+            return {"success": True, "saved_search": saved}
+        if not nm:
+            return {
+                "success": False,
+                "error": f"'name' is required for action={act!r}.",
+            }
+        if act in ("pause", "resume", "enable", "disable"):
+            updated = store.set_saved_search_state(
+                nm,
+                paused=(
+                    True if act == "pause" else (False if act == "resume" else None)
+                ),
+                enabled=(
+                    True if act == "enable" else (False if act == "disable" else None)
+                ),
+            )
+            return {"success": updated, "name": nm, "action": act}
+        if act == "delete":
+            return {"success": store.delete_saved_search(nm), "name": nm}
+        return {"success": False, "error": f"Unsupported action: {act}"}
+
+
+@mcp.tool(
+    title="Manage Notifications",
+    description="Read local notification inbox, update alert status, generate daily/weekly digests, or configure quiet hours and desktop notifications.",
+    annotations=ToolAnnotations(
+        read_only_hint=False,
+        destructive_hint=False,
+        idempotent_hint=True,
+        open_world_hint=False,
+    ),
+)
+async def manage_notifications(
+    action: Literal[
+        "list",
+        "mark_read",
+        "acknowledge",
+        "dismiss",
+        "digest",
+        "get_preferences",
+        "update_preferences",
+    ] = Field(default="list", description="Notification inbox or preference action"),
+    notification_id: str | None = Field(
+        default=None, description="Target notification ID"
+    ),
+    status: Literal["unread", "read", "acknowledged", "dismissed"] | None = Field(
+        default=None, description="Optional status filter for action='list'"
+    ),
+    period: Literal["daily", "weekly"] = Field(
+        default="daily", description="Digest period for action='digest'"
+    ),
+    desktop_enabled: bool | None = Field(
+        default=None, description="Enable/disable optional Linux notify-send alerts"
+    ),
+    quiet_hours_start: str | None = Field(
+        default=None, description="Quiet hours start in HH:MM (24h)"
+    ),
+    quiet_hours_end: str | None = Field(
+        default=None, description="Quiet hours end in HH:MM (24h)"
+    ),
+    timezone_name: str | None = Field(
+        default=None, description="IANA timezone name (e.g. 'Asia/Kolkata', 'UTC')"
+    ),
+    digest_frequency: Literal["daily", "weekly", "off"] | None = Field(
+        default=None, description="Preferred digest cadence"
+    ),
+    ctx: Context[AppContext] = None,
+) -> dict[str, Any]:
+    """Manage local notification inbox, digests, quiet hours, and desktop alert preferences."""
+    async with _resolve_app_context(ctx) as app_ctx:
+        from career_scout.notifications import NotificationEngine
+        from career_scout.sqlite_store import get_sqlite_store
+
+        store = get_sqlite_store(app_ctx.cache_root)
+        engine = NotificationEngine(store)
+        act = _unwrap_field(action)
+        nid = _unwrap_field(notification_id)
+        st = _unwrap_field(status)
+        per = _unwrap_field(period)
+
+        if act == "list":
+            items = store.list_notifications(status=st, limit=50)
+            return {"success": True, "count": len(items), "notifications": items}
+        if act in ("mark_read", "acknowledge", "dismiss"):
+            if not nid:
+                return {"success": False, "error": "'notification_id' is required."}
+            target_st = {
+                "mark_read": "read",
+                "acknowledge": "acknowledged",
+                "dismiss": "dismissed",
+            }[act]
+            return {
+                "success": store.update_notification_status(nid, target_st),
+                "notification_id": nid,
+                "status": target_st,
+            }
+        if act == "digest":
+            summary = engine.generate_digest(period=per, emit_to_inbox=True)
+            return {"success": True, "digest": summary}
+        if act == "get_preferences":
+            return {
+                "success": True,
+                "preferences": store.get_notification_preferences(),
+            }
+        if act == "update_preferences":
+            try:
+                prefs = store.update_notification_preferences(
+                    desktop_enabled=_unwrap_field(desktop_enabled),
+                    quiet_hours_start=_unwrap_field(quiet_hours_start),
+                    quiet_hours_end=_unwrap_field(quiet_hours_end),
+                    timezone_name=_unwrap_field(timezone_name),
+                    digest_frequency=_unwrap_field(digest_frequency),
+                )
+            except ValueError as exc:
+                return {"success": False, "error": str(exc)}
+            return {"success": True, "preferences": prefs}
+        return {"success": False, "error": f"Unsupported action: {act}"}
+
+
+@mcp.tool(
+    title="Run Monitoring Check",
+    description="Explicitly run due saved searches (or a named saved search) once and emit local notifications/reminders.",
+    annotations=ToolAnnotations(
+        read_only_hint=False,
+        destructive_hint=False,
+        idempotent_hint=False,
+        open_world_hint=True,
+    ),
+)
+async def run_monitoring_check(
+    search_name: str | None = Field(
+        default=None,
+        description="Optional saved search name; runs all due searches if omitted",
+    ),
+    generate_digest: bool = Field(
+        default=False, description="Also generate a daily digest after checking"
+    ),
+    ctx: Context[AppContext] = None,
+) -> dict[str, Any]:
+    """Explicit user-triggered monitoring check (never runs automatically on MCP startup)."""
+    async with _resolve_app_context(ctx) as app_ctx:
+        from career_scout.monitor import MonitoringWorker
+        from career_scout.sqlite_store import get_sqlite_store
+
+        store = get_sqlite_store(app_ctx.cache_root)
+        worker = MonitoringWorker(store)
+        sname = _unwrap_field(search_name)
+        gen_dig = bool(_unwrap_field(generate_digest))
+
+        if sname:
+            target = store.get_saved_search(sname)
+            if target is None:
+                return {"success": False, "error": f"Saved search {sname!r} not found."}
+            if not target.get("enabled") or target.get("paused"):
+                return {
+                    "success": False,
+                    "error": f"Saved search {sname!r} is disabled or paused.",
+                }
+            run_res = await worker.run_search_once(target)
+            follow_ups = worker.notifications.emit_follow_up_reminders()
+            out: dict[str, Any] = {
+                "success": True,
+                "runs": [run_res],
+                "follow_up_reminders_emitted": follow_ups,
+            }
+        else:
+            out = {"success": True, **(await worker.run_due_once())}
+
+        if gen_dig:
+            out["digest"] = worker.notifications.generate_digest(
+                period="daily", emit_to_inbox=True
+            )
+        return out
+
+
 @mcp.prompt(
     title="Discover and Shortlist Jobs",
     description="Run the end-to-end discovery, verification, and tailoring workflow for a resume.",

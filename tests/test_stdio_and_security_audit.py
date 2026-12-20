@@ -51,7 +51,7 @@ async def test_real_stdio_mcp_lifecycle_and_roundtrip(tmp_path: Path) -> None:
         assert init_res.server_info.name == "career-scout"
 
         tools_res = await session.list_tools()
-        assert len(tools_res.tools) == 16
+        assert len(tools_res.tools) == 19
         for t in tools_res.tools:
             props = (t.input_schema or {}).get("properties", {})
             assert "ctx" not in props
