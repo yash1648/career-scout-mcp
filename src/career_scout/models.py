@@ -793,6 +793,8 @@ class RankingBreakdown(DomainModel):
     experience_note: str = ""
     location_note: str = ""
     recency_note: str = ""
+    eligibility: Literal["eligible", "incompatible", "unknown"] = "eligible"
+    eligibility_reasons: StrList = Field(default_factory=list)
 
 
 class FitScore(DomainModel):
@@ -819,6 +821,14 @@ class FitScore(DomainModel):
     )
     why: NonBlankStr = Field(
         description="One human-readable sentence explaining the score."
+    )
+    eligibility: Literal["eligible", "incompatible", "unknown"] = Field(
+        default="eligible",
+        description="Explicit eligibility verdict: eligible, incompatible, or unknown.",
+    )
+    eligibility_reasons: StrList = Field(
+        default_factory=list,
+        description="Reasons for eligibility incompatibility or uncertainty.",
     )
     breakdown: RankingBreakdown | None = Field(
         default=None,
@@ -927,6 +937,29 @@ class VerificationResult(DomainModel):
     final_url: OptionalText = None
     checked_page: Literal["listing", "application"] = "listing"
     apply_url: HttpJobUrl | None = None
+    listing_status: (
+        Literal[
+            "confirmed_live",
+            "confirmed_closed",
+            "blocked",
+            "unreachable",
+            "insufficient_evidence",
+            "spa_content_unavailable",
+        ]
+        | None
+    ) = None
+    application_status: (
+        Literal[
+            "accessible",
+            "login_required",
+            "blocked",
+            "unreachable",
+            "closed",
+            "unknown",
+            "not_provided",
+        ]
+        | None
+    ) = None
     job: JobPosting | None = Field(default=None, exclude=True, repr=False)
 
     @computed_field
@@ -1061,8 +1094,17 @@ class JobRankingResult(ToolResult):
     """Result of ``rank_jobs``: an ordered shortlist plus the entries deliberately excluded."""
 
     ranked: list[RankedJob] = Field(default_factory=list)
+    recommended: list[RankedJob] = Field(
+        default_factory=list,
+        description="Tier A: eligible, role-relevant, and above-threshold shortlist.",
+    )
+    review_required: list[RankedJob] = Field(
+        default_factory=list,
+        description="Tier B: role-relevant with unknown eligibility/incomplete evidence requiring review.",
+    )
     excluded: list[RankedJob] = Field(
-        default_factory=list, description="Out-of-band or below-threshold entries."
+        default_factory=list,
+        description="Tier C: out-of-band, incompatible, or below-threshold entries.",
     )
     max_age_days: Annotated[int, Field(ge=1)] = Field(default=DEFAULT_MAX_AGE_DAYS)
 

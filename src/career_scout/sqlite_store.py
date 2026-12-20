@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import logging
 import os
@@ -22,7 +23,7 @@ from career_scout.models import (
 
 logger = logging.getLogger(__name__)
 
-SQLITE_SCHEMA_VERSION = 3
+SQLITE_SCHEMA_VERSION = 4
 
 _SCHEMA_SQL = """
 CREATE TABLE IF NOT EXISTS jobs (
@@ -36,7 +37,15 @@ CREATE TABLE IF NOT EXISTS jobs (
     description TEXT NOT NULL,
     posted_at TEXT,
     cached_at TEXT NOT NULL,
-    payload_json TEXT NOT NULL
+    payload_json TEXT NOT NULL,
+    first_seen_at TEXT,
+    last_seen_at TEXT,
+    last_verified_at TEXT,
+    verify_status TEXT,
+    closed_at TEXT,
+    content_hash TEXT,
+    times_seen INTEGER NOT NULL DEFAULT 1,
+    possible_repost INTEGER NOT NULL DEFAULT 0
 );
 
 CREATE INDEX IF NOT EXISTS idx_jobs_canonical_url ON jobs(canonical_url);
@@ -124,6 +133,38 @@ CREATE TABLE IF NOT EXISTS meta (
     key TEXT PRIMARY KEY,
     value TEXT NOT NULL
 );
+
+CREATE TABLE IF NOT EXISTS job_changes (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    job_key TEXT NOT NULL REFERENCES jobs(key) ON DELETE CASCADE,
+    canonical_url TEXT NOT NULL,
+    change_type TEXT NOT NULL,
+    summary TEXT NOT NULL,
+    detected_at TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_job_changes_key ON job_changes(job_key);
+
+CREATE TABLE IF NOT EXISTS ats_registry (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    company_name TEXT NOT NULL,
+    company_website TEXT,
+    provider TEXT NOT NULL,
+    board_token TEXT NOT NULL,
+    board_url TEXT NOT NULL,
+    discovery_provenance TEXT NOT NULL,
+    enabled INTEGER NOT NULL DEFAULT 0,
+    health_status TEXT NOT NULL DEFAULT 'unknown',
+    last_success_at TEXT,
+    last_failure_at TEXT,
+    last_error TEXT,
+    refresh_interval_hours INTEGER NOT NULL DEFAULT 24,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    UNIQUE(provider, board_token)
+);
+
+CREATE INDEX IF NOT EXISTS idx_ats_registry_enabled ON ats_registry(enabled);
 """
 
 
@@ -160,7 +201,11 @@ class SqliteStore:
             isolation_level=None,
         )
         self._conn.row_factory = sqlite3.Row
-        self._init_db()
+        try:
+            self._init_db()
+        except Exception:
+            self._conn.close()
+            raise
 
     def _init_db(self) -> None:
         with self._lock:
@@ -174,14 +219,84 @@ class SqliteStore:
                 self._conn.executescript(_SCHEMA_SQL)
                 self._conn.execute(f"PRAGMA user_version = {SQLITE_SCHEMA_VERSION}")
             elif version < SQLITE_SCHEMA_VERSION:
-                if version < 2:
-                    self._migrate_v1_to_v2_locked()
-                if version < 3:
-                    self._migrate_v2_to_v3_locked()
-                self._conn.execute(f"PRAGMA user_version = {SQLITE_SCHEMA_VERSION}")
+                self._conn.execute("BEGIN IMMEDIATE")
+                try:
+                    version = self._conn.execute("PRAGMA user_version").fetchone()[0]
+                    if version < 2:
+                        self._migrate_v1_to_v2_locked()
+                    if version < 3:
+                        self._migrate_v2_to_v3_locked()
+                    if version < 4:
+                        self._migrate_v3_to_v4_locked()
+                    self._conn.execute(f"PRAGMA user_version = {SQLITE_SCHEMA_VERSION}")
+                    self._conn.execute("COMMIT")
+                except Exception:
+                    self._conn.execute("ROLLBACK")
+                    raise
 
             self._migrate_legacy_json_locked()
             _restrict_permissions(self.db_path)
+
+    def _migrate_v3_to_v4_locked(self) -> None:
+        job_cols = {
+            r["name"] for r in self._conn.execute("PRAGMA table_info(jobs)").fetchall()
+        }
+        for col, col_type in (
+            ("first_seen_at", "TEXT"),
+            ("last_seen_at", "TEXT"),
+            ("last_verified_at", "TEXT"),
+            ("verify_status", "TEXT"),
+            ("closed_at", "TEXT"),
+            ("content_hash", "TEXT"),
+            ("times_seen", "INTEGER NOT NULL DEFAULT 1"),
+            ("possible_repost", "INTEGER NOT NULL DEFAULT 0"),
+        ):
+            if col not in job_cols:
+                self._conn.execute(f"ALTER TABLE jobs ADD COLUMN {col} {col_type}")
+        self._conn.execute(
+            "UPDATE jobs SET first_seen_at = COALESCE(first_seen_at, cached_at), "
+            "last_seen_at = COALESCE(last_seen_at, cached_at)"
+        )
+        self._conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS job_changes (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                job_key TEXT NOT NULL REFERENCES jobs(key) ON DELETE CASCADE,
+                canonical_url TEXT NOT NULL,
+                change_type TEXT NOT NULL,
+                summary TEXT NOT NULL,
+                detected_at TEXT NOT NULL
+            )
+            """
+        )
+        self._conn.execute(
+            "CREATE INDEX IF NOT EXISTS idx_job_changes_key ON job_changes(job_key)"
+        )
+        self._conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS ats_registry (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                company_name TEXT NOT NULL,
+                company_website TEXT,
+                provider TEXT NOT NULL,
+                board_token TEXT NOT NULL,
+                board_url TEXT NOT NULL,
+                discovery_provenance TEXT NOT NULL,
+                enabled INTEGER NOT NULL DEFAULT 0,
+                health_status TEXT NOT NULL DEFAULT 'unknown',
+                last_success_at TEXT,
+                last_failure_at TEXT,
+                last_error TEXT,
+                refresh_interval_hours INTEGER NOT NULL DEFAULT 24,
+                created_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL,
+                UNIQUE(provider, board_token)
+            )
+            """
+        )
+        self._conn.execute(
+            "CREATE INDEX IF NOT EXISTS idx_ats_registry_enabled ON ats_registry(enabled)"
+        )
 
     def _migrate_v2_to_v3_locked(self) -> None:
         app_cols = {
@@ -385,6 +500,20 @@ class SqliteStore:
             return None
         return payload, cached_at
 
+    @staticmethod
+    def _job_content_hash(job: JobPosting) -> str:
+        basis = "|".join(
+            [
+                job.title.strip(),
+                str(job.salary_min or ""),
+                str(job.salary_max or ""),
+                job.salary_currency or "",
+                job.apply_url or "",
+                job.description or "",
+            ]
+        )
+        return hashlib.sha256(basis.encode("utf-8")).hexdigest()
+
     def _upsert_job_locked(
         self,
         key: str,
@@ -393,13 +522,96 @@ class SqliteStore:
         *,
         ignore_existing: bool = False,
     ) -> None:
-        verb = "INSERT OR IGNORE" if ignore_existing else "INSERT OR REPLACE"
+        now_iso = to_utc(cached_at).isoformat()
+        new_hash = self._job_content_hash(job)
+        payload_str = json.dumps(job.model_dump(mode="json"), ensure_ascii=False)
+        posted_iso = to_utc(job.posted_at).isoformat() if job.posted_at else None
+
+        existing = self._conn.execute(
+            "SELECT payload_json, content_hash, first_seen_at FROM jobs WHERE key = ?",
+            (key,),
+        ).fetchone()
+
+        if existing is not None:
+            if ignore_existing:
+                return
+            old_payload = json.loads(existing["payload_json"])
+            changes: list[tuple[str, str]] = []
+            if (old_payload.get("apply_url") or None) != (job.apply_url or None):
+                changes.append(("apply_url_changed", "Application URL updated"))
+            if (
+                old_payload.get("salary_min") != job.salary_min
+                or old_payload.get("salary_max") != job.salary_max
+                or old_payload.get("salary_currency") != job.salary_currency
+            ):
+                changes.append(("salary_changed", "Disclosed salary fields changed"))
+            if (
+                existing["content_hash"]
+                and existing["content_hash"] != new_hash
+                and (old_payload.get("description") or "") != (job.description or "")
+            ):
+                changes.append(
+                    ("description_changed", "Job description content changed")
+                )
+
+            self._conn.execute(
+                """
+                UPDATE jobs SET
+                    source = ?, canonical_url = ?, title = ?, company = ?,
+                    locations_text = ?, tags_text = ?, description = ?,
+                    posted_at = ?, cached_at = ?, payload_json = ?,
+                    last_seen_at = ?, content_hash = ?,
+                    times_seen = times_seen + 1
+                WHERE key = ?
+                """,
+                (
+                    job.source,
+                    job.canonical_url,
+                    job.title,
+                    job.company or "",
+                    " ".join(job.locations),
+                    " ".join([*job.tags, *job.skill_hints]),
+                    job.description or "",
+                    posted_iso,
+                    now_iso,
+                    payload_str,
+                    now_iso,
+                    new_hash,
+                    key,
+                ),
+            )
+            for ctype, summary in changes:
+                self._conn.execute(
+                    """
+                    INSERT INTO job_changes(job_key, canonical_url, change_type, summary, detected_at)
+                    VALUES (?, ?, ?, ?, ?)
+                    """,
+                    (key, job.canonical_url, ctype, summary, now_iso),
+                )
+            return
+
+        # Detect possible repost: new URL matching a previously confirmed-closed listing
+        possible_repost = 0
+        if job.company:
+            closed_match = self._conn.execute(
+                """
+                SELECT 1 FROM jobs
+                WHERE source = ? AND lower(company) = lower(?) AND lower(title) = lower(?)
+                  AND closed_at IS NOT NULL AND key != ?
+                LIMIT 1
+                """,
+                (job.source, job.company, job.title, key),
+            ).fetchone()
+            if closed_match is not None:
+                possible_repost = 1
+
         self._conn.execute(
-            f"""
-            {verb} INTO jobs(
+            """
+            INSERT INTO jobs(
                 key, source, canonical_url, title, company, locations_text,
-                tags_text, description, posted_at, cached_at, payload_json
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                tags_text, description, posted_at, cached_at, payload_json,
+                first_seen_at, last_seen_at, content_hash, times_seen, possible_repost
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?)
             """,
             (
                 key,
@@ -410,11 +622,175 @@ class SqliteStore:
                 " ".join(job.locations),
                 " ".join([*job.tags, *job.skill_hints]),
                 job.description or "",
-                to_utc(job.posted_at).isoformat() if job.posted_at else None,
-                to_utc(cached_at).isoformat(),
-                json.dumps(job.model_dump(mode="json"), ensure_ascii=False),
+                posted_iso,
+                now_iso,
+                payload_str,
+                now_iso,
+                now_iso,
+                new_hash,
+                possible_repost,
             ),
         )
+        if possible_repost:
+            self._conn.execute(
+                """
+                INSERT INTO job_changes(job_key, canonical_url, change_type, summary, detected_at)
+                VALUES (?, ?, 'reposted', 'Matches a previously closed posting from the same source/company/title', ?)
+                """,
+                (key, job.canonical_url, now_iso),
+            )
+
+    def record_job_verification(
+        self,
+        key: str | None,
+        *,
+        status: str,
+        checked_at: datetime,
+        canonical_url: str | None = None,
+    ) -> None:
+        checked_iso = to_utc(checked_at).isoformat()
+        with self._lock:
+            self._conn.execute("BEGIN")
+            try:
+                rows = self._conn.execute(
+                    """
+                    SELECT key, canonical_url, closed_at FROM jobs
+                    WHERE (key = ? OR canonical_url = ?)
+                    AND (last_verified_at IS NULL OR last_verified_at < ?)
+                    """,
+                    (key, canonical_url, checked_iso),
+                ).fetchall()
+                for row in rows:
+                    previous = row["closed_at"]
+                    closure = previous
+                    if status == "confirmed_closed":
+                        closure = previous or checked_iso
+                    elif status == "confirmed_live":
+                        closure = None
+                    self._conn.execute(
+                        "UPDATE jobs SET last_verified_at = ?, verify_status = ?, "
+                        "closed_at = ? WHERE key = ?",
+                        (checked_iso, status, closure, row["key"]),
+                    )
+                    if previous != closure:
+                        change = "closed" if closure else "reopened"
+                        self._conn.execute(
+                            """
+                            INSERT INTO job_changes(
+                                job_key, canonical_url, change_type, summary, detected_at
+                            ) VALUES (?, ?, ?, ?, ?)
+                            """,
+                            (
+                                row["key"],
+                                row["canonical_url"],
+                                change,
+                                status,
+                                checked_iso,
+                            ),
+                        )
+                self._conn.execute("COMMIT")
+            except Exception:
+                self._conn.execute("ROLLBACK")
+                raise
+
+    def get_job_lifecycle(self, key: str) -> dict[str, Any] | None:
+        with self._lock:
+            row = self._conn.execute(
+                """
+                SELECT key, first_seen_at, last_seen_at, last_verified_at,
+                       verify_status, closed_at, content_hash, times_seen, possible_repost
+                FROM jobs WHERE key = ?
+                """,
+                (key,),
+            ).fetchone()
+        return dict(row) if row is not None else None
+
+    def list_job_changes(self, key: str) -> list[dict[str, Any]]:
+        with self._lock:
+            rows = self._conn.execute(
+                """
+                SELECT change_type, summary, detected_at
+                FROM job_changes WHERE job_key = ? ORDER BY id ASC
+                """,
+                (key,),
+            ).fetchall()
+        return [dict(r) for r in rows]
+
+    def upsert_ats_registry_board(
+        self,
+        *,
+        company_name: str,
+        company_website: str | None,
+        provider: str,
+        board_token: str,
+        board_url: str,
+        discovery_provenance: str,
+        enabled: bool = False,
+        health_status: str = "unknown",
+    ) -> dict[str, Any]:
+        now_iso = now_utc().isoformat()
+        with self._lock:
+            self._conn.execute("BEGIN")
+            try:
+                self._conn.execute(
+                    """
+                    INSERT INTO ats_registry(
+                        company_name, company_website, provider, board_token, board_url,
+                        discovery_provenance, enabled, health_status, created_at, updated_at
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    ON CONFLICT(provider, board_token) DO UPDATE SET
+                        company_name = COALESCE(NULLIF(excluded.company_name, ''), ats_registry.company_name),
+                        company_website = COALESCE(excluded.company_website, ats_registry.company_website),
+                        board_url = excluded.board_url,
+                        updated_at = excluded.updated_at
+                    """,
+                    (
+                        company_name,
+                        company_website,
+                        provider,
+                        board_token,
+                        board_url,
+                        discovery_provenance,
+                        int(enabled),
+                        health_status,
+                        now_iso,
+                        now_iso,
+                    ),
+                )
+                row = self._conn.execute(
+                    "SELECT * FROM ats_registry WHERE provider = ? AND board_token = ?",
+                    (provider, board_token),
+                ).fetchone()
+                self._conn.execute("COMMIT")
+            except Exception:
+                self._conn.execute("ROLLBACK")
+                raise
+        return dict(row) if row is not None else {}
+
+    def set_ats_board_enabled(
+        self, provider: str, board_token: str, *, enabled: bool
+    ) -> bool:
+        now_iso = now_utc().isoformat()
+        with self._lock:
+            cur = self._conn.execute(
+                "UPDATE ats_registry SET enabled = ?, updated_at = ? WHERE provider = ? AND board_token = ?",
+                (int(enabled), now_iso, provider, board_token),
+            )
+        return cur.rowcount > 0
+
+    def list_ats_registry(self, *, enabled_only: bool = False) -> list[dict[str, Any]]:
+        sql = "SELECT * FROM ats_registry"
+        if enabled_only:
+            sql += " WHERE enabled = 1"
+        sql += " ORDER BY company_name ASC, provider ASC"
+        with self._lock:
+            rows = self._conn.execute(sql).fetchall()
+        out = []
+        for r in rows:
+            d = dict(r)
+            d["enabled"] = bool(d["enabled"])
+            out.append(d)
+        return out
 
     def save_job(self, key: str, job: JobPosting, *, cached_at: datetime) -> Path:
         with self._lock:
@@ -484,29 +860,87 @@ class SqliteStore:
         ]
 
     def search_jobs_fts(
-        self, query: str, *, limit: int = 50, offset: int = 0
+        self, query: str, *, limit: int = 50, offset: int = 0, max_scan: int = 500
     ) -> list[dict[str, Any]]:
+        """Search cached jobs via FTS5 BM25 with punctuation-sensitive post-filtering.
+
+        Scans up to ``max_scan`` BM25-ordered candidates, applies boundary-aware
+        ``skills.match_query_to_job`` post-filtering, and then applies ``offset`` and
+        ``limit`` pagination so irrelevant FTS5 token collisions never truncate pages.
+        """
         import re
 
-        # Extract word-like tokens so punctuation/operators (C++, OR, *, :, -) never crash FTS5.
-        raw_tokens = re.findall(r"[A-Za-z0-9_+#.-]+", query)
-        safe_tokens = [tok.strip(".-") for tok in raw_tokens if tok.strip(".-")]
-        if not safe_tokens:
+        from career_scout.skills import match_query_to_job, parse_query_intent
+
+        scan_limit = min(500, max(0, max_scan))
+        if not scan_limit or limit <= 0 or not query.strip():
             return []
-        fts_expr = " AND ".join(f'"{tok.replace(chr(34), "")}"' for tok in safe_tokens)
+        intent = parse_query_intent(query)
+        from career_scout.skills import SKILL_ALIASES, canonicalize_skill
+
+        groups = []
+        for term in (*intent.skills, *intent.required_terms):
+            canonical = canonicalize_skill(term)
+            alternatives = [term, canonical]
+            alternatives.extend(k for k, v in SKILL_ALIASES.items() if v == canonical)
+            groups.append(alternatives)
+        if intent.role_phrases and not intent.skills:
+            if intent.is_intern:
+                groups.append(
+                    (
+                        *intent.role_phrases,
+                        "intern",
+                        "internship",
+                        "co-op",
+                        "university placement",
+                    )
+                )
+            else:
+                groups.append(intent.role_phrases)
+        if not intent.role_phrases and intent.other_terms:
+            groups.extend((term,) for term in intent.other_terms)
+        if not groups and not (intent.excluded_terms or intent.seniority):
+            groups.append((query,))
+        expressions = []
+        for alternatives in groups:
+            phrases = dict.fromkeys(
+                " ".join(re.findall(r"[^\W_]+", term.casefold()))
+                for term in alternatives
+            )
+            if any(phrases):
+                expressions.append(
+                    "("
+                    + " OR ".join(f'"{phrase}"' for phrase in phrases if phrase)
+                    + ")"
+                )
+        fts_expr = " AND ".join(expressions)
         with self._lock:
-            rows = self._conn.execute(
-                """
-                SELECT j.payload_json
-                FROM jobs_fts f
-                JOIN jobs j ON j.rowid = f.rowid
-                WHERE jobs_fts MATCH ?
-                ORDER BY bm25(jobs_fts)
-                LIMIT ? OFFSET ?
-                """,
-                (fts_expr, limit, max(0, offset)),
-            ).fetchall()
-        return [json.loads(r["payload_json"]) for r in rows]
+            if fts_expr:
+                rows = self._conn.execute(
+                    """
+                    SELECT j.payload_json
+                    FROM jobs_fts f
+                    JOIN jobs j ON j.rowid = f.rowid
+                    WHERE jobs_fts MATCH ?
+                    ORDER BY bm25(jobs_fts), j.rowid
+                    LIMIT ?
+                    """,
+                    (fts_expr, scan_limit),
+                ).fetchall()
+            else:
+                rows = self._conn.execute(
+                    "SELECT payload_json FROM jobs ORDER BY cached_at DESC, rowid LIMIT ?",
+                    (scan_limit,),
+                ).fetchall()
+
+        filtered: list[dict[str, Any]] = []
+        for row in rows:
+            payload = json.loads(row["payload_json"])
+            if match_query_to_job(intent, payload):
+                filtered.append(payload)
+
+        start = max(0, offset)
+        return filtered[start : start + max(0, limit)]
 
     def delete_job(self, key: str) -> bool:
         with self._lock:

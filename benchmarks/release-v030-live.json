@@ -1,0 +1,131 @@
+{
+  "rows": [
+    {
+      "source": "wwr",
+      "feed_count": 156,
+      "url": "https://weworkremotely.com/remote-jobs/airbnb-senior-data-scientist-people-analytics-research?utm_source=rss&utm_medium=feed&utm_campaign=remote-full-stack-programming-jobs",
+      "title": "Senior Data Scientist, People Analytics & Research",
+      "listing": "confirmed_live",
+      "application": "blocked",
+      "legacy_live": false,
+      "failure_kind": "block_marker",
+      "http_status": 403,
+      "ms": 453
+    },
+    {
+      "source": "hirist",
+      "feed_count": 100,
+      "url": "https://www.hirist.com/j/python-developer-5-7-yrs-1690263",
+      "title": "Python Developer",
+      "listing": "insufficient_evidence",
+      "application": "unknown",
+      "legacy_live": false,
+      "failure_kind": "missing_tokens",
+      "http_status": 200,
+      "ms": 162
+    },
+    {
+      "source": "himalayas",
+      "feed_error": "ConnectTimeout: "
+    },
+    {
+      "source": "arbeitnow",
+      "feed_count": 300,
+      "url": "https://www.arbeitnow.com/jobs/companies/mitratech/senior-software-engineer-ai-ml-7227",
+      "title": "Senior Software Engineer - AI/ML",
+      "listing": "confirmed_live",
+      "application": "accessible",
+      "legacy_live": true,
+      "failure_kind": "none",
+      "http_status": 200,
+      "ms": 1439
+    },
+    {
+      "source": "greenhouse",
+      "feed_count": 741,
+      "url": "https://stripe.com/jobs/search?gh_jid=8332467",
+      "title": "Account Executive, AI Sales",
+      "listing": "confirmed_live",
+      "application": "accessible",
+      "legacy_live": true,
+      "failure_kind": "none",
+      "http_status": 200,
+      "ms": 2043
+    },
+    {
+      "source": "lever",
+      "feed_error": "TimeoutError: "
+    },
+    {
+      "source": "ashby",
+      "feed_count": 32,
+      "url": "https://jobs.ashbyhq.com/linear/d3bc1ced-3ce4-4086-a050-555055dbb1ff",
+      "title": "Senior / Staff Fullstack Engineer",
+      "listing": "confirmed_live",
+      "application": "accessible",
+      "legacy_live": true,
+      "failure_kind": "none",
+      "http_status": 200,
+      "ms": 888
+    },
+    {
+      "source": "workable",
+      "feed_count": 5,
+      "url": "https://apply.workable.com/j/81B46579FE",
+      "title": "Open-Source Machine Learning Engineer - EMEA Remote",
+      "listing": "confirmed_live",
+      "application": "accessible",
+      "legacy_live": true,
+      "failure_kind": "none",
+      "http_status": 200,
+      "ms": 1450
+    },
+    {
+      "source": "recruitee",
+      "feed_count": 20,
+      "url": "https://careers.bunq.com/o/branch-manager-france",
+      "title": "Branch Manager, France",
+      "listing": "confirmed_live",
+      "application": "accessible",
+      "legacy_live": true,
+      "failure_kind": "none",
+      "http_status": 200,
+      "ms": 1531
+    },
+    {
+      "source": "personio",
+      "feed_count": 73,
+      "url": "https://personio.jobs.personio.com/job/2919702",
+      "title": "(Junior) Account Manager -  Small Business DACH (d/f/m)",
+      "listing": "confirmed_live",
+      "application": "accessible",
+      "legacy_live": true,
+      "failure_kind": "none",
+      "http_status": 200,
+      "ms": 554
+    },
+    {
+      "source": "smartrecruiters",
+      "feed_count": 1,
+      "url": "https://jobs.smartrecruiters.com/SmartRecruiters/744000158320111",
+      "title": "Senior / Lead Engineering Operations Manager",
+      "listing": "confirmed_live",
+      "application": "not_provided",
+      "legacy_live": true,
+      "failure_kind": "none",
+      "http_status": 200,
+      "ms": 503
+    }
+  ],
+  "listing": {
+    "confirmed_live": 8,
+    "insufficient_evidence": 1
+  },
+  "application": {
+    "blocked": 1,
+    "unknown": 1,
+    "accessible": 6,
+    "not_provided": 1
+  },
+  "wall_ms": 16268
+}

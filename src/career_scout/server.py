@@ -33,6 +33,7 @@ from mcp.types import ToolAnnotations
 from pydantic import Field
 
 from career_scout.adapters import (
+    AdzunaAdapter,
     ArbeitnowAdapter,
     ATSBoardsAdapter,
     BaytScraplingAdapter,
@@ -85,6 +86,7 @@ from career_scout.rank import _job_skill_vocabulary, rank_jobs, score_skills
 from career_scout.resume import parse_resume
 from career_scout.salary import aggregate_salary_insights
 from career_scout.skills import canonicalize_skill, extract_skills_from_text
+from career_scout.sqlite_store import get_sqlite_store
 from career_scout.store import (
     ApplicationEntry,
     ApplicationStatus,
@@ -185,6 +187,7 @@ class AppContext:
                 "ats_boards": ATSBoardsAdapter(
                     client=self.http_client, retry_policy=retry
                 ),
+                "adzuna": AdzunaAdapter(client=self.http_client, retry_policy=retry),
                 "exa": ExaAdapter(client=self.http_client, retry_policy=retry),
                 "browser": BrowserAdapter(client=self.http_client, retry_policy=retry),
                 "foundit": FounditScraplingAdapter(
@@ -378,31 +381,10 @@ _QUERY_STOPWORDS = frozenset(
 
 
 def filter_jobs_by_query(jobs: list[JobPosting], query: str) -> list[JobPosting]:
-    """Filter out unrelated postings from unfiltered feeds using meaningful query tokens."""
-    raw_tokens = [
-        t.lower() for t in re.split(r"[\s,/+]+", query.strip()) if len(t) >= 2
-    ]
-    tokens = [t for t in raw_tokens if t not in _QUERY_STOPWORDS] or raw_tokens
-    if not tokens:
-        return jobs
+    """Filter out unrelated postings using unified boundary- and intent-aware matching."""
+    from career_scout.skills import filter_jobs_by_query_structured
 
-    kept: list[JobPosting] = []
-    for job in jobs:
-        haystack = " ".join(
-            part
-            for part in (
-                job.title,
-                job.company or "",
-                " ".join(job.tags),
-                " ".join(job.skill_hints),
-                " ".join(job.categories),
-                job.description or "",
-            )
-            if part
-        ).lower()
-        if any(tok in haystack for tok in tokens):
-            kept.append(job)
-    return kept
+    return filter_jobs_by_query_structured(jobs, query)
 
 
 def _load_seen_urls(root: Path | None) -> set[str]:
@@ -500,6 +482,8 @@ async def _search_all_portals(
     source_health: list[SourceHealth] = []
 
     names = CORE_SOURCES
+    if "adzuna" in adapters and AdzunaAdapter.is_configured():
+        names += ("adzuna",)
     if include_web_search:
         names += ("exa",)
     if include_optional:
@@ -659,7 +643,7 @@ async def _confirm_shortlist(
     verdicts = []
     stale = 0
     fetcher = app_ctx.ensure_verification_fetcher()
-    while len(verdicts) < budget and len(confirmed) < limit:
+    while len(verdicts) < min(budget, len(candidates)) and len(confirmed) < limit:
         start = len(verdicts)
         size = min(VERIFICATION_CONCURRENCY, limit - len(confirmed), budget - start)
         batch = candidates[start : start + size]
@@ -672,6 +656,7 @@ async def _confirm_shortlist(
         )
         if len(report.results) != len(batch):
             raise RuntimeError("verification must return one verdict per candidate")
+        _record_listing_checks(report, app_ctx.cache_root)
         verdicts.extend(report.results)
         for entry, result in zip(batch, report.results, strict=True):
             if not result.is_live:
@@ -682,6 +667,18 @@ async def _confirm_shortlist(
             else:
                 confirmed.append(entry.model_copy(update={"job": job}))
     return confirmed, VerificationReport(results=verdicts), stale
+
+
+def _record_listing_checks(report: VerificationReport, cache_root: Path) -> None:
+    store = get_sqlite_store(cache_root)
+    for result in report.results:
+        if result.listing_status and result.method != "cache_hit":
+            store.record_job_verification(
+                None,
+                canonical_url=canonicalize_url(result.url),
+                status=result.listing_status,
+                checked_at=result.checked_at,
+            )
 
 
 @mcp.tool(
@@ -837,6 +834,13 @@ async def find_jobs_for_resume(
             final_ranked = []
             final_notes = ranking_result.notes
             pipeline_notes = []
+
+        if len(final_ranked) < limit:
+            pipeline_notes.append(
+                f"Shortlist filled {len(final_ranked)} of {limit} slots from "
+                f"{len(candidates)} ranked candidates and "
+                f"{len(verification_report.results)} verification checks."
+            )
 
         error = search_result.error or ranking_result.error
         result = FindJobsResult(
@@ -1105,13 +1109,15 @@ async def verify_jobs_tool(
     known_urls = {job.url for job in jobs}
     urls = [url for url in (_unwrap_field(urls) or []) if url not in known_urls]
     async with _resolve_app_context(ctx) as app_ctx:
-        return await verify_jobs(
+        report = await verify_jobs(
             jobs,
             urls=urls,
             fetcher=app_ctx.ensure_verification_fetcher(),
             concurrency=_unwrap_field(concurrency),
             cache_root=app_ctx.cache_root,
         )
+        _record_listing_checks(report, app_ctx.cache_root)
+        return report
 
 
 @mcp.tool(
@@ -1280,6 +1286,8 @@ async def source_health(
     async with _resolve_app_context(ctx) as app_ctx:
         adapters = app_ctx.ensure_adapters()
         names = CORE_SOURCES
+        if "adzuna" in adapters and AdzunaAdapter.is_configured():
+            names += ("adzuna",)
         if _unwrap_field(include_optional):
             names += ("exa", "linkedin", *OPTIONAL_SEARCH_SOURCES)
 
@@ -2483,6 +2491,97 @@ async def resource_profiles() -> str:
     async with _resolve_app_context(None) as app_ctx:
         profiles = list_profiles(root=app_ctx.cache_root)
     return json.dumps({"profiles": profiles}, ensure_ascii=False)
+
+
+@mcp.tool(
+    title="Manage ATS Boards",
+    description="Discover supported ATS boards on a company website or list/enable/disable registered boards",
+    annotations=ToolAnnotations(
+        read_only_hint=False,
+        destructive_hint=False,
+        idempotent_hint=False,
+        open_world_hint=True,
+    ),
+)
+async def manage_ats_boards(
+    action: Literal["discover", "list", "enable", "disable"] = Field(
+        default="list",
+        description="Action: 'discover' from company_url, 'list' registered boards, or 'enable'/'disable' a board",
+    ),
+    company_url: str | None = Field(
+        default=None,
+        description="Company website or careers URL (required when action='discover')",
+    ),
+    company_name: str | None = Field(
+        default=None,
+        description="Optional company display name for discovered boards",
+    ),
+    provider: str | None = Field(
+        default=None,
+        description="ATS provider (required for enable/disable)",
+    ),
+    board_token: str | None = Field(
+        default=None,
+        description="ATS board slug/token (required for enable/disable)",
+    ),
+    ctx: Context[AppContext] = None,
+) -> dict[str, Any]:
+    """Explicit user-triggered ATS discovery and reviewable registry management."""
+    action = _unwrap_field(action)
+    company_url = _unwrap_field(company_url)
+    company_name = _unwrap_field(company_name)
+    provider = _unwrap_field(provider)
+    board_token = _unwrap_field(board_token)
+
+    async with _resolve_app_context(ctx) as app_ctx:
+        from career_scout.ats_discovery import discover_ats_boards
+        from career_scout.sqlite_store import get_sqlite_store
+
+        store = get_sqlite_store(app_ctx.cache_root)
+        if action == "list":
+            boards = store.list_ats_registry()
+            return {"success": True, "count": len(boards), "boards": boards}
+        if action == "discover":
+            if not company_url:
+                return {
+                    "success": False,
+                    "error": "company_url is required for action='discover'",
+                }
+            try:
+                app_ctx.ensure_adapters()
+                found = await discover_ats_boards(
+                    company_url,
+                    company_name=company_name,
+                    store=store,
+                    cache_root=app_ctx.cache_root,
+                    client=app_ctx.http_client,
+                )
+                return {
+                    "success": True,
+                    "discovered_count": len(found),
+                    "boards": found,
+                    "note": "Discovered boards are disabled by default; call manage_ats_boards(action='enable', ...) to activate.",
+                }
+            except Exception as exc:  # noqa: BLE001
+                return {"success": False, "error": f"{type(exc).__name__}: {exc}"}
+        if action in ("enable", "disable"):
+            if not provider or not board_token:
+                return {
+                    "success": False,
+                    "error": "provider and board_token are required for enable/disable",
+                }
+            updated = store.set_ats_board_enabled(
+                provider.strip().lower(),
+                board_token.strip(),
+                enabled=(action == "enable"),
+            )
+            return {
+                "success": updated,
+                "provider": provider,
+                "board_token": board_token,
+                "enabled": action == "enable",
+            }
+        return {"success": False, "error": f"Unsupported action: {action}"}
 
 
 @mcp.prompt(

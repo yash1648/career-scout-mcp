@@ -5,21 +5,28 @@ A production-quality MCP server that performs the entire job-hunting pipeline en
 ## Features
 
 - **Resume Parsing**: Extracts structured profile from PDF, DOCX, MD, TXT via markitdown CLI (pipx-isolated, never imports the library)
-- **Multi-Portal Search**: 8 core HTTP/RSS portals (Remotive, Arbeitnow, Jobicy, RemoteOK, Himalayas, Freshersworld, Hirist, WeWorkRemotely) + configurable ATS boards (`ats_boards`: Greenhouse/Lever/Ashby) + Exa web search + default-off optional/browser sources (`instahyre` 404 live, `naukri`, `foundit`, `bayt`, `linkedin`, `browser`)
-- **Intelligent Ranking**: Skill overlap (must-have vs nice-to-have), experience-band compatibility (parsed from job body, never inferred from title), location/remote eligibility, recency decay
-- **Content-Marker Verification**: Guards against false-green and SSRF — a job is live ONLY when expected tokens appear AND no block markers present (with hop-by-hop redirect/IP validation and streaming byte caps)
-- **SQLite WAL + FTS5 Cache**: `~/.cache/career-scout/career_scout.db` (`0700`/`0600` permissions) with `hit`/`stale`/`miss` semantics, `application_events` history, and zero-data-loss one-time import of legacy JSON caches
-- **MCP Tools**: 15 tools exposed via stdio transport with `AppContext` lifespan DI and complete `ToolAnnotations`
+- **Multi-Portal Search**: 8 core HTTP/RSS portals (Remotive, Arbeitnow, Jobicy, RemoteOK, Himalayas `/search`, Freshersworld, Hirist, WeWorkRemotely) + configurable ATS boards (`ats_boards`: Greenhouse, Lever, Ashby, Workable, SmartRecruiters, Recruitee, Personio) + optional Adzuna + Exa web search + default-off optional/browser sources (`instahyre` 404 live, `naukri`, `foundit`, `bayt`, `linkedin`, `browser`)
+- **Intelligent Eligibility & Ranking**: Explicit geographic/remote-region & seniority eligibility assessment (`eligible`, `incompatible`, `unknown`), unified boundary-aware skill matching (`C`, `R`, `Go`, `C++`, `C#`, `.NET`), experience-band compatibility, recency decay
+- **Structured Verification**: Separates `listing_status` (`confirmed_live`, `confirmed_closed`, `spa_content_unavailable`, etc.) from `application_status` (`accessible`, `login_required`, `blocked`, etc.) with hop-by-hop SSRF/redirect validation and streaming byte caps
+- **SQLite WAL + FTS5 Cache (v4)**: `~/.cache/career-scout/career_scout.db` (`0700`/`0600` permissions) with `first_seen_at`/`last_seen_at`/`closed_at`/`job_changes` lifecycle tracking, `ats_registry`, `application_events` history, and zero-data-loss JSON import
+- **MCP Tools**: 16 tools exposed via stdio transport with `AppContext` lifespan DI and complete `ToolAnnotations`
 
 ## Installation
 
 ```bash
 git clone <repo-url>
 cd career-scout-mcp
-uv sync
+uv sync --frozen
 # Or install with optional browser/Scrapling adapters:
-# pip install "career-scout-mcp[browser]"
+# uv sync --frozen --extra browser
+# python -m pip install "career_scout_mcp-0.3.0-py3-none-any.whl[browser]"
 ```
+
+The base installation runs without browser libraries. For a local release wheel, run
+`python -m pip install ./career_scout_mcp-0.3.0-py3-none-any.whl` and start
+`career-scout-mcp`. Browser sources require the browser extra and explicit opt-in
+via `include_optional` on `search_jobs` or `include_optional_sources` on
+`find_jobs_for_resume`. `CAREER_SCOUT_DISABLE_BROWSER=1` disables browser execution.
 
 Requires:
 - Python 3.11+
@@ -49,7 +56,7 @@ async def main():
 asyncio.run(main())
 ```
 
-## MCP Tools (15)
+## MCP Tools (16)
 
 | Tool | Description |
 |------|-------------|
@@ -57,11 +64,12 @@ asyncio.run(main())
 | `parse_resume_tool` | Extract structured profile from resume file (`profile_name`, `set_default` supported) |
 | `search_jobs` | Search portals (or `local_only=True` SQLite FTS5 cache) with `only_new`, `limit`, `offset` |
 | `rank_jobs_tool` | Score and rank job postings against a resume profile (includes structured `breakdown`) |
-| `verify_jobs_tool` | SSRF-safe content-marker liveness check for job URLs |
+| `verify_jobs_tool` | Content-marker checks with independent listing and application verdicts |
 | `get_job_details` | Load sanitized cached job details by canonical URL |
 | `tailor_resume_for_job` | Compare a cached job against a resume profile for keyword gaps |
 | `analyze_skill_gaps` | Read-only skill-gap frequency & per-currency/period salary insights over cached jobs |
 | `source_health` | Check availability and status of job portals |
+| `manage_ats_boards` | Explicit user-triggered ATS discovery on company career pages & reviewable `ats_registry` enable/disable |
 | `track_application` | Save or update a tracked application (`follow_up_at`, `next_action`, `profile_name`, `applied_at`) |
 | `get_follow_ups` | List `overdue`, `due_soon`, and `stale_active` application reminders |
 | `get_application_status` | List tracked applications with summary stats |
@@ -86,7 +94,7 @@ asyncio.run(main())
 - **Multi-Profile Management**: Pass `profile_name` and `set_default` to `parse_resume_tool`; inspect saved profiles via `career://profiles`.
 - **Skill Taxonomy Boundaries**: `skills.py` normalizes common aliases (`k8s` → `kubernetes`, `psql` → `postgresql`, `dotnet` → `.net`) with strict word boundaries so short tokens (`java` vs `javascript`, `go` vs `google`, `c` vs `css`/`c++`) do not cross-match.
 - **Salary Insights**: `salary.py` extracts only explicitly disclosed compensation (structured fields, INR LPA, or currency-prefixed values), groups strictly by `(currency, period)`, and flags `low_sample_size: true` (omitting `median`) when `n < 3`. Missing salaries are never estimated.
-- **Lifecycle Funnel & Safe Export**: SQLite v3 (`PRAGMA user_version = 3`) tracks `follow_up_at`, `next_action`, `profile_name`, and auto-stamped `applied_at`. `analyze_application_outcomes` computes unique-key stage funnels and median latency with `low_sample_size: true` when `n < 5` on `by_source`/`by_profile` (note: `salary.py` uses `n < 3` for compensation stats). `export_applications` writes atomically with `0600` permissions and neutralizes spreadsheet formula injection (OWASP CWE-1236) by prefixing `'` on cells starting with `=`, `+`, `-`, `@`, control whitespace, or full-width equivalents (note: Excel may strip the leading `'` if a user re-saves the CSV, and programmatic CSV readers should strip a leading `'` if raw strings are needed).
+- **Lifecycle Funnel & Safe Export**: SQLite tracks `follow_up_at`, `next_action`, `profile_name`, and auto-stamped `applied_at`. `analyze_application_outcomes` computes unique-key stage funnels and median latency with `low_sample_size: true` when `n < 5` on `by_source`/`by_profile` (note: `salary.py` uses `n < 3` for compensation stats). `export_applications` writes atomically with `0600` permissions and neutralizes spreadsheet formula injection (OWASP CWE-1236) by prefixing `'` on cells starting with `=`, `+`, `-`, `@`, control whitespace, or full-width equivalents (note: Excel may strip the leading `'` if a user re-saves the CSV, and programmatic CSV readers should strip a leading `'` if raw strings are needed).
 
 ## Configuration (Environment Variables)
 
@@ -94,7 +102,7 @@ asyncio.run(main())
 - `CAREER_SCOUT_DB_PATH`: Overrides SQLite database path (defaults to `<cache_root>/career_scout.db`).
 - `CAREER_SCOUT_BUNDLE_DIR`: Restricts `generate_application_bundle` output directory (defaults to `<cache_root>/bundles`).
 - `CAREER_SCOUT_EXPORT_DIR`: Restricts `export_applications` output directory (falls back to `CAREER_SCOUT_BUNDLE_DIR`, then `<cache_root>/exports`).
-- `CAREER_SCOUT_ATS_BOARDS_PATH`: Path to JSON config for Greenhouse/Lever/Ashby boards (defaults to `<cache_root>/ats_boards.json`).
+- `CAREER_SCOUT_ATS_BOARDS_PATH` points to a JSON file for any supported ATS provider and defaults to `<cache_root>/ats_boards.json`.
   ```json
   {
     "boards": [
@@ -108,6 +116,7 @@ asyncio.run(main())
 - `CAREER_SCOUT_OPENCLI_PATH`: Explicit path to `opencli` binary for browser adapter.
 - `CAREER_SCOUT_DISABLE_BROWSER=1`: Disables all Scrapling/Chromium browser worker spawns.
 - `CAREER_SCOUT_TEST_RESUME`: Resume path for opt-in `CAREER_SCOUT_E2E=1` live e2e tests.
+- `CAREER_SCOUT_ADZUNA_APP_ID` / `CAREER_SCOUT_ADZUNA_APP_KEY`: Optional credentials enabling the `adzuna` adapter (disabled when unset).
 
 > **Public Publishing Note**: Git history prior to commit `1760d0f` contains historical local username/path references; review or squash/filter history before publishing to a public remote.
 
@@ -141,7 +150,7 @@ src/career_scout/
 │   ├── scrapling.py   # Opt-in Scrapling portal adapters
 │   ├── scrapling_pool.py   # Subprocess-isolated Scrapling worker pool
 │   └── scrapling_worker.py # Isolated StealthySession subprocess worker
-└── server.py          # MCPServer with 15 tools & AppContext lifespan DI
+└── server.py          # MCPServer with 16 tools & AppContext lifespan DI
 ```
 
 ## Key Design Decisions
@@ -168,7 +177,8 @@ probe shows reachability, not that the portal's job search or selectors work.
 
 ## Security & Audit Caveats
 
-- **SSRF & Redirects**: `verify.py` and `create_http_client()` set `trust_env=False` (ignoring `HTTP_PROXY`/`HTTPS_PROXY` env vars on untrusted fetches), `validate_public_http_url()` rejects non-HTTP(S) schemes, embedded credentials, non-canonical IPv4 literals (decimal/hex/octal/shortened via `socket.inet_aton`), loopback, RFC1918, link-local, and IPv4-mapped IPv6 addresses on every hop. **Residual caveats**: (1) a narrow DNS-rebinding TOCTOU window remains between pre-flight DNS validation and `httpx` socket connection because single-resolution IP pinning would require private `httpcore` transport internals; (2) opt-in Chromium/Scrapling workers validate only the initial URL pre-launch, while browser-followed redirects occur inside Chromium.
+- **SSRF & Redirects**: `net_security.py` provides `SSRFSafeHTTPTransport` + `SSRFSafeNetworkBackend` (built on `httpx.AsyncBaseTransport` and `httpcore.AsyncNetworkBackend`), resolving DNS once at `connect_tcp` time, failing closed on any non-public IP (loopback, RFC1918, link-local/`169.254.169.254`, multicast, reserved, unspecified, IPv4-mapped IPv6), and connecting directly to the validated IP while preserving TLS SNI, certificate hostname verification, and HTTP `Host` headers. `verify.py`, `ats_boards.py`, `ats_discovery.py`, and `create_http_client()` set `trust_env=False` and revalidate every redirect hop. **Browser caveat**: Optional Chromium/OpenCLI subprocesses (`CAREER_SCOUT_DISABLE_BROWSER=1` default) use Chromium's own network stack rather than `SSRFSafeHTTPTransport`; keep untrusted browser navigation disabled or run inside an external OS/container egress boundary.
+- **Tiered Shortlist & Source Coverage**: `JobRankingResult` separates `recommended` (Tier A: confirmed-eligible), `review_required` (Tier B: unknown eligibility/incomplete evidence), and `excluded` (Tier C: incompatible/below threshold). Tier A eligibility does not imply listing liveness until verified. Public India portal feeds (`hirist`, `freshersworld`) currently yield sparse internship inventory; configure company ATS boards for stronger India internship coverage.
 - **ATS `apply_url` Contract**: Greenhouse's public job-board API exposes only `absolute_url` (no separate apply endpoint), so `ats_boards.py` sets `apply_url=None` for Greenhouse postings rather than duplicating `url`.
 - **FTS5 Punctuation Scan Ceiling**: Queries containing punctuation skills (`C++`, `C#`, `.NET`) apply a strict boundary regex post-filter over at most `max_scan=500` FTS5 candidate rows to bound latency on large caches.
 - **Bundle & Export Bounds**: `generate_application_bundle` caps inputs at 50 URLs and 10 MiB CSV, sanitizes CSV cells, and writes atomically (`0600` permissions) inside `CAREER_SCOUT_BUNDLE_DIR`; `track_application` bounds `title`/`company` (300 chars), `source` (100 chars), `next_action` (500 chars), and `notes` (2000 chars).
@@ -199,3 +209,37 @@ Companion skill at `~/.agents/skills/career-scout/SKILL.md` symlinked into all 8
 ## License
 
 MIT
+
+## Search, eligibility, and verification in v0.3.0
+
+Use role synonyms and canonical skills in free text. `Software Engineering Intern +Python -sales` requires Python and excludes sales. Use quotation marks for a required phrase, such as `"payment processing"`. Local search gathers up to 500 FTS5 candidates and applies contextual matching before pagination. Deep pages can run out within that budget. Live relevance filtering depends on the tool and source.
+
+Eligibility is an evidence-based estimate. `unknown` means location, work authorization, or other required evidence needs confirmation. Inspect `eligibility_reasons` before proceeding. The pipeline reports how many shortlist slots it filled and can return zero.
+
+Listing statuses are `confirmed_live`, `confirmed_closed`, `blocked`, `unreachable`, `insufficient_evidence`, and `spa_content_unavailable`. Application statuses are `accessible`, `login_required`, `blocked`, `unreachable`, `closed`, `unknown`, and `not_provided`. Use both statuses when interpreting legacy `is_live`. A blocked application can occur on a confirmed-live listing. The recognized WeWorkRemotely account-registration response is treated as login-required.
+
+On first open, SQLite upgrades v3 to v4 transactionally. Job observations advance on writes from discovery. Cache reads and local searches leave observation counts intact. Confirmed closure sets `closed_at`; temporary failures retain it. Confirmed reopening clears it and records a change event. The registry preserves each provider/token pair and discovery starts disabled.
+
+## ATS configuration
+
+For example, save this file and set `CAREER_SCOUT_ATS_BOARDS_PATH` to its path.
+
+```json
+{
+  "boards": [
+    {"provider": "greenhouse", "token": "stripe", "company": "Stripe"},
+    {"provider": "workable", "token": "huggingface", "company": "Hugging Face"},
+    {"provider": "smartrecruiters", "token": "SmartRecruiters"},
+    {"provider": "recruitee", "token": "bunq"},
+    {"provider": "personio", "token": "personio"}
+  ]
+}
+```
+
+Call `manage_ats_boards` with `action="discover"` and a public company career URL. Review the returned boards or use `action="list"`, then call `action="enable"` with the provider and board token. Supported providers also include Lever and Ashby. Employer boards need a public feed. Personio requires an enabled XML feed and currently uses the `.com` endpoint. Workable uses a hosted public widget endpoint. Recruitee uses the hosted public offers endpoint, which is distinct from its authenticated employer API. Set both `CAREER_SCOUT_ADZUNA_APP_ID` and `CAREER_SCOUT_ADZUNA_APP_KEY` to opt into Adzuna.
+
+On the 2,412-job development corpus, the four-profile evaluation achieved **29/33 (87.9%)** returned Top-10 precision and **29/40 (72.5%)** fixed-slot Precision@10 (full-time profiles: **26/30 = 86.7%**; internship profile: **3/3** returned / **3/10** completeness due to India internship source inventory limits — the 80% aggregate fixed-slot target is not met). On the 12-posting synthetic holdout (`benchmarks/release-v030-holdout.json`), internship retrieval matched **6/6** relevant postings, rejected **4/4** irrelevant postings, and achieved **6/8 (75.0%)** strict precision. See the [release-hardening report](docs/RELEASE-HARDENING-v0.3.0.md) for labels, denominators, and live verification results.
+
+### Deployment boundary
+
+All Python/HTTPX network paths (`verify.py`, `ats_boards.py`, `ats_discovery.py`, and `adapters/*`) use `SSRFSafeHTTPTransport` + `SSRFSafeNetworkBackend` (`net_security.py`), which resolves DNS once at `connect_tcp` time, fails closed on any non-public IP (loopback, RFC1918, link-local/`169.254.169.254`, multicast, reserved, unspecified, IPv4-mapped IPv6), and connects directly to the validated IP while preserving TLS SNI, certificate hostname verification, HTTP `Host` headers, and `trust_env=False`. Optional Chromium/OpenCLI browser subprocesses (`CAREER_SCOUT_DISABLE_BROWSER=1` by default) use Chromium's own network stack rather than `SSRFSafeHTTPTransport`; keep browser sources disabled unless running inside an external OS/container egress boundary.

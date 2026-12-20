@@ -1,0 +1,18 @@
+{
+  "description": "Authored postings labeled before evaluation and kept apart from regression fixtures and the preserved corpus. Retrieval labels judge software internship intent; eligibility labels assume an India-based software internship candidate with unreported work authorization.",
+  "query": "Software Engineering Intern",
+  "postings": [
+    {"id":"01","title":"Software Engineering Co-op, Payments","description":"Six-month student placement maintaining Python payment services and writing integration tests.","locations":["India Only"],"is_remote":true,"query_label":"relevant","eligibility_label":"eligible"},
+    {"id":"02","title":"Backend Developer, University Placement","description":"Paid internship for undergraduates building REST endpoints in Python and PostgreSQL.","employment_types":["Internship"],"locations":["Remote worldwide"],"is_remote":true,"query_label":"relevant","eligibility_label":"eligible"},
+    {"id":"03","title":"Summer Intern, API Tooling","description":"Implement Python SDK generators and test API compatibility under a software engineer mentor.","locations":["APAC Only"],"is_remote":true,"query_label":"relevant","eligibility_label":"eligible"},
+    {"id":"04","title":"Software Engineer, Intern — Observability","description":"Ship a Go tracing exporter and dashboards for our service reliability team.","locations":["Canada Only"],"is_remote":true,"query_label":"relevant","eligibility_label":"incompatible"},
+    {"id":"05","title":"Full Stack Engineering Intern","description":"Build React views and Python APIs. Remote worldwide except India.","locations":["Worldwide"],"is_remote":true,"query_label":"relevant","eligibility_label":"incompatible"},
+    {"id":"06","title":"Software Developer Intern — Clinical Systems","description":"Develop Python automation. Must be authorized to work without sponsorship.","locations":["Remote worldwide"],"is_remote":true,"query_label":"relevant","eligibility_label":"unknown"},
+    {"id":"07","title":"International Software Engineer","description":"Own Python API delivery for global partners and mentor our internship cohort.","locations":["Worldwide"],"is_remote":true,"query_label":"irrelevant","eligibility_label":"incompatible"},
+    {"id":"08","title":"Engineering Internship — Power Grid Planning","description":"Review transformer layouts and load-flow studies. No programming duties.","locations":["Worldwide"],"is_remote":true,"query_label":"irrelevant","eligibility_label":"eligible"},
+    {"id":"09","title":"Senior Software Engineering Manager","description":"Manage four IC teams and design an internship program alongside product leadership.","locations":["Worldwide"],"is_remote":true,"query_label":"irrelevant","eligibility_label":"incompatible"},
+    {"id":"10","title":"Software Engineering Intern — Partner Operations","description":"The overview lists analytics and stakeholder support. The team and actual deliverables are unspecified.","locations":["Remote"],"is_remote":true,"query_label":"ambiguous","eligibility_label":"unknown"},
+    {"id":"11","title":"Robotics Engineering Intern","description":"Rotate through prototype assembly and embedded C development; final assignment is unknown.","locations":["Remote worldwide"],"is_remote":true,"query_label":"ambiguous","eligibility_label":"eligible"},
+    {"id":"12","title":"Go-to-Market Intern","description":"Create sales enablement material for enterprise software. No software development responsibilities.","locations":["Worldwide"],"is_remote":true,"query_label":"irrelevant","eligibility_label":"eligible"}
+  ]
+}

@@ -13,13 +13,14 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 from html import unescape
 from pathlib import Path
-from typing import Any, Protocol
+from typing import TYPE_CHECKING, Any, Protocol
 from urllib.parse import urldefrag, urljoin, urlsplit
 
 import httpx
 from bs4 import BeautifulSoup
 
-from career_scout.adapters.scrapling import ScraplingConfig
+if TYPE_CHECKING:
+    from career_scout.adapters.scrapling import ScraplingConfig
 from career_scout.models import (
     BLOCK_MARKERS,
     DEAD_JOB_MARKERS,
@@ -32,6 +33,10 @@ from career_scout.models import (
     now_utc,
     parse_posted_at,
     require_http_url,
+)
+from career_scout.net_security import (
+    SSRFBlockedError,
+    create_ssrf_safe_http_client,
 )
 from career_scout.store import save_jobs
 
@@ -204,27 +209,34 @@ class _DefaultFetcher:
 
                 resolver = _noop_resolver
             await validate_public_http_url(current_url, resolver=resolver)
-            async with self.client.stream(
-                "GET", current_url, follow_redirects=False, timeout=self.timeout
-            ) as response:
-                if response.status_code in _REDIRECT_STATUSES:
-                    location = response.headers.get("location")
-                    if location:
-                        current_url = urljoin(current_url, location)
-                        continue
-                chunks: list[bytes] = []
-                total = 0
-                async for chunk in response.aiter_bytes():
-                    total += len(chunk)
-                    if total > self.max_bytes:
-                        raise VerificationError(
-                            "response_too_large",
-                            f"Response exceeded {self.max_bytes} bytes",
-                        )
-                    chunks.append(chunk)
-                encoding = response.charset_encoding or "utf-8"
-                body = b"".join(chunks).decode(encoding, errors="replace")
-                return response.status_code, str(response.url), body
+            try:
+                async with self.client.stream(
+                    "GET", current_url, follow_redirects=False, timeout=self.timeout
+                ) as response:
+                    if response.status_code in _REDIRECT_STATUSES:
+                        location = response.headers.get("location")
+                        if location:
+                            current_url = urljoin(current_url, location)
+                            continue
+                    chunks: list[bytes] = []
+                    total = 0
+                    async for chunk in response.aiter_bytes():
+                        total += len(chunk)
+                        if total > self.max_bytes:
+                            raise VerificationError(
+                                "response_too_large",
+                                f"Response exceeded {self.max_bytes} bytes",
+                            )
+                        chunks.append(chunk)
+                    encoding = response.charset_encoding or "utf-8"
+                    body = b"".join(chunks).decode(encoding, errors="replace")
+                    return response.status_code, str(response.url), body
+            except httpx.ConnectError as exc:
+                if isinstance(
+                    exc.__cause__, SSRFBlockedError
+                ) or "Blocked non-public" in str(exc):
+                    raise VerificationError("ssrf_blocked", str(exc)) from exc
+                raise
         raise VerificationError(
             "redirect_loop", f"Exceeded {self.max_redirects} redirects"
         )
@@ -554,6 +566,65 @@ def _classify_page(
     return "none", None, None
 
 
+_SPA_SHELL_RE = re.compile(
+    r'<div\s+id=["\'](?:root|app|__next)["\']\s*>\s*</div>',
+    re.IGNORECASE,
+)
+_LOGIN_REDIRECT_RE = re.compile(
+    r"(?:/account/register|/login|/signin|/sign-in|/auth/|job-seekers/account)",
+    re.IGNORECASE,
+)
+_LOGIN_CONTENT_RE = re.compile(
+    r"(?:create\s+an?\s+account\s+to\s+view|sign\s+in\s+to\s+(?:view|apply)|log\s*in\s+to\s+(?:view|apply)|login\s+required)",
+    re.IGNORECASE,
+)
+
+
+def _is_spa_shell(url: str, raw: str, visible: str) -> bool:
+    """True when a 200 response is an unrendered JS SPA shell with negligible visible text."""
+    if len(visible.strip()) >= 200:
+        return False
+    if _SPA_SHELL_RE.search(raw):
+        return True
+    host = (urlsplit(url).hostname or "").lower()
+    return ("hirist.com" in host or "hirist.tech" in host) and len(
+        visible.strip()
+    ) < 100
+
+
+def _is_login_required_apply(final_url: str, visible: str) -> bool:
+    """True when both destination URL and visible text indicate a legitimate login/account wall."""
+    return bool(
+        _LOGIN_REDIRECT_RE.search(final_url) and _LOGIN_CONTENT_RE.search(visible)
+    )
+
+
+def _listing_status_for_result(res: VerificationResult, raw: str, visible: str) -> str:
+    if res.is_live:
+        return "confirmed_live"
+    if res.failure_kind in ("dead_job_marker", "apply_page_dead_job"):
+        return "confirmed_closed"
+    if res.failure_kind in ("block_marker", "blocked_status"):
+        return "blocked"
+    if res.failure_kind in ("http_not_found", "unreachable", "error", "invalid_url"):
+        return "unreachable"
+    if res.failure_kind == "missing_tokens" and _is_spa_shell(
+        res.final_url or res.url, raw, visible
+    ):
+        return "spa_content_unavailable"
+    return "insufficient_evidence"
+
+
+def _application_status_for_failure(res: VerificationResult) -> str:
+    if res.failure_kind in ("dead_job_marker", "apply_page_dead_job"):
+        return "closed"
+    if res.failure_kind in ("block_marker", "blocked_status"):
+        return "blocked"
+    if res.failure_kind in ("http_not_found", "unreachable", "error", "invalid_url"):
+        return "unreachable"
+    return "unknown"
+
+
 async def _verify_page_content(
     fetcher: Fetcher,
     url: str,
@@ -579,34 +650,59 @@ async def _verify_page_content(
         if not isinstance(status, int) or not 100 <= status <= 599:
             return _Page(
                 VerificationResult(
-                    url=url, is_live=False, method=method, failure_kind="error"
+                    url=url,
+                    is_live=False,
+                    method=method,
+                    failure_kind="error",
+                    listing_status="unreachable",
+                    application_status="unknown",
                 )
             )
         visible = _extract_visible_text(raw)
         kind, block, dead = _classify_page(url, status, final_url, visible, job)
         matched, missing = _expected_tokens_present(visible, job) if job else ([], [])
-        return _Page(
-            VerificationResult(
-                url=url,
-                is_live=kind == "none",
-                method=method,
-                failure_kind=kind,
-                matched_tokens=matched,
-                expected_tokens=matched + missing,
-                block_marker=block,
-                dead_job_marker=dead,
-                http_status=status,
-                text_length=len(visible),
-                final_url=final_url if final_url != url else None,
-                note="A job title is required to verify liveness."
-                if kind == "insufficient_evidence"
-                else None,
-            ),
-            raw,
-            visible,
+        res = VerificationResult(
+            url=url,
+            is_live=kind == "none",
+            method=method,
+            failure_kind=kind,
+            matched_tokens=matched,
+            expected_tokens=matched + missing,
+            block_marker=block,
+            dead_job_marker=dead,
+            http_status=status,
+            text_length=len(visible),
+            final_url=final_url if final_url != url else None,
+            note="A job title is required to verify liveness."
+            if kind == "insufficient_evidence"
+            else None,
         )
+        l_status = _listing_status_for_result(res, raw, visible)
+        if l_status == "spa_content_unavailable" and not res.note:
+            res = res.model_copy(
+                update={
+                    "listing_status": l_status,
+                    "application_status": "unknown",
+                    "note": "SPA shell returned empty content without browser rendering.",
+                }
+            )
+        else:
+            res = res.model_copy(
+                update={
+                    "listing_status": l_status,
+                    "application_status": "unknown",
+                }
+            )
+        return _Page(res, raw, visible)
     return _Page(
-        VerificationResult(url=url, is_live=False, method=method, failure_kind=kind)
+        VerificationResult(
+            url=url,
+            is_live=False,
+            method=method,
+            failure_kind=kind,
+            listing_status="unreachable",
+            application_status="unknown",
+        )
     )
 
 
@@ -686,39 +782,70 @@ async def _verify_job(
     if not apply_url or canonicalize_url(apply_url) in listing_urls:
         apply_url = _extract_apply_url(page.raw, base_url)
     result = listing
+    app_status: str = "not_provided"
     if apply_url and canonicalize_url(apply_url) not in listing_urls:
-        application = (await _verify_page(fetcher, apply_url, job, fallback)).result
+        app_page = await _verify_page(fetcher, apply_url, job, fallback)
+        application = app_page.result
         if not application.is_live:
-            return VerificationResult.model_validate(
+            dest_url = application.final_url or apply_url
+            if _is_login_required_apply(dest_url, app_page.visible):
+                app_status = "login_required"
+                result = VerificationResult.model_validate(
+                    {
+                        **listing.model_dump(),
+                        "listing_status": "confirmed_live",
+                        "application_status": "login_required",
+                        "apply_url": apply_url,
+                        "note": "Listing is live, but application requires account/login.",
+                    }
+                )
+            else:
+                return VerificationResult.model_validate(
+                    {
+                        **application.model_dump(),
+                        "url": job.url,
+                        "checked_page": "application",
+                        "final_url": dest_url,
+                        "apply_url": apply_url,
+                        "listing_status": listing.listing_status or "confirmed_live",
+                        "application_status": _application_status_for_failure(
+                            application
+                        ),
+                        "note": f"Application page: {application.outcome.replace('_', ' ')}.",
+                    }
+                )
+        else:
+            app_status = "accessible"
+            result = VerificationResult.model_validate(
                 {
-                    **application.model_dump(),
-                    "url": job.url,
-                    "checked_page": "application",
-                    "final_url": application.final_url or apply_url,
-                    "apply_url": apply_url,
-                    "note": f"Application page: {application.outcome.replace('_', ' ')}.",
+                    **listing.model_dump(),
+                    "listing_status": "confirmed_live",
+                    "application_status": "accessible",
+                    "method": "content_markers + scrapling_apply"
+                    if application.method == "scrapling"
+                    else "content_markers + apply_page",
                 }
             )
-        result = VerificationResult.model_validate(
-            {
-                **listing.model_dump(),
-                "method": "content_markers + scrapling_apply"
-                if application.method == "scrapling"
-                else "content_markers + apply_page",
-            }
-        )
+    else:
+        app_status = "accessible" if apply_url else "not_provided"
 
     updated = _enrich_job_from_page(job, page.raw, page.visible, apply_url=apply_url)
     return VerificationResult.model_validate(
-        {**result.model_dump(), "job": updated, "apply_url": apply_url}
+        {
+            **result.model_dump(),
+            "job": updated,
+            "apply_url": apply_url,
+            "listing_status": result.listing_status or "confirmed_live",
+            "application_status": result.application_status
+            if result.application_status and result.application_status != "unknown"
+            else app_status,
+        }
     )
 
 
 def _http_client() -> httpx.AsyncClient:
-    return httpx.AsyncClient(
+    return create_ssrf_safe_http_client(
         timeout=httpx.Timeout(15, connect=5),
-        max_redirects=5,
-        trust_env=False,
     )
 
 

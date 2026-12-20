@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 from datetime import UTC, datetime
 from pathlib import Path
@@ -70,15 +71,15 @@ async def test_mcp_resources_and_templates_through_lifespan(
     assert apps_data["total"] == 1
     assert apps_data["counts_by_status"]["applied"] == 1
 
-    job_res = await server.mcp.read_resource(f"career://jobs/{job_key}")
+    job_res = await asyncio.wait_for(server.mcp.read_resource(f"career://jobs/{job_key}"), 5)
     job_data = json.loads(job_res[0].content)
     assert "\x00" not in job_data["description"]
     assert len(job_data["description"]) <= 4096
 
     with pytest.raises(Exception, match="Error creating resource|Job not found"):
-        await server.mcp.read_resource("career://jobs/not-a-valid-id")
+        await asyncio.wait_for(server.mcp.read_resource("career://jobs/not-a-valid-id"), 5)
     with pytest.raises(Exception, match="Error creating resource|Job not found"):
-        await server.mcp.read_resource(f"career://jobs/{'f' * 64}")
+        await asyncio.wait_for(server.mcp.read_resource(f"career://jobs/{'f' * 64}"), 5)
 
 
 @pytest.mark.asyncio
@@ -89,15 +90,18 @@ async def test_mcp_prompts_and_tools_unchanged() -> None:
         "application_followup_check",
         "skill_gap_review",
     }
-    p1 = await server.mcp.get_prompt(
-        "discover_and_shortlist",
-        {"resume_path": "resume.md", "query": "python", "location": "remote"},
+    p1 = await asyncio.wait_for(
+        server.mcp.get_prompt(
+            "discover_and_shortlist",
+            {"resume_path": "resume.md", "query": "python", "location": "remote"},
+        ),
+        5,
     )
     assert "find_jobs_for_resume" in p1.messages[0].content.text
-    p2 = await server.mcp.get_prompt("application_followup_check", {})
+    p2 = await asyncio.wait_for(server.mcp.get_prompt("application_followup_check", {}), 5)
     assert "get_follow_ups" in p2.messages[0].content.text
 
     tools = await server.mcp.list_tools()
-    assert len(tools) == 15
+    assert len(tools) == 16
     for t in tools:
         assert "ctx" not in ((t.input_schema or {}).get("properties") or {})

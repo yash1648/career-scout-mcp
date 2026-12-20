@@ -160,11 +160,16 @@ class WeWorkRemotelyAdapter(PortalAdapter):
     ) -> list[JobPosting]:
         if not self._feed_urls:
             raise PortalFetchError("unavailable", "No WeWorkRemotely feeds configured")
+        host_sem = asyncio.Semaphore(2)
+
+        async def _bounded_fetch(u: str) -> list[JobPosting]:
+            async with host_sem:
+                return await self._fetch_feed(u)
+
         batches = await asyncio.gather(
-            *[self._fetch_feed(u) for u in self._feed_urls],
+            *[_bounded_fetch(u) for u in self._feed_urls],
             return_exceptions=True,
         )
-        terms = [t.lower() for t in query.split() if len(t) >= 2]
         seen: set[str] = set()
         results: list[JobPosting] = []
         failures: list[Exception] = []
@@ -178,11 +183,11 @@ class WeWorkRemotelyAdapter(PortalAdapter):
                 if job.canonical_url in seen:
                     continue
                 seen.add(job.canonical_url)
-                if terms:
-                    haystack = f"{job.title} {job.description or ''} {' '.join(job.categories)}".lower()
-                    if not any(t in haystack for t in terms):
-                        continue
                 results.append(job)
+        if query and query.strip():
+            from career_scout.skills import filter_jobs_by_query_structured
+
+            results = filter_jobs_by_query_structured(results, query)
         if failures:
             raise batch_fetch_error(
                 "WeWorkRemotely feeds", len(batches), failures, results

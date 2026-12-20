@@ -81,17 +81,21 @@ name = "career-scout-mcp"
 source = { editable = "." }
 dependencies = [
     { name = "beautifulsoup4" },
-    { name = "browserforge" },
-    { name = "curl-cffi" },
     { name = "httpx" },
     { name = "lxml" },
     { name = "mcp" },
-    { name = "msgspec" },
-    { name = "patchright" },
     { name = "pydantic" },
-    { name = "scrapling" },
     { name = "soupsieve", version = "2.10", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.11.5'" },
     { name = "soupsieve", version = "3.0.3", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.11.5'" },
+]
+
+[package.optional-dependencies]
+browser = [
+    { name = "browserforge" },
+    { name = "curl-cffi" },
+    { name = "msgspec" },
+    { name = "patchright" },
+    { name = "scrapling" },
 ]
 
 [package.dev-dependencies]
@@ -103,17 +107,18 @@ dev = [
 [package.metadata]
 requires-dist = [
     { name = "beautifulsoup4", specifier = ">=4.12" },
-    { name = "browserforge", specifier = ">=1.2.4" },
-    { name = "curl-cffi", specifier = ">=0.16.3" },
+    { name = "browserforge", marker = "extra == 'browser'", specifier = ">=1.2.4" },
+    { name = "curl-cffi", marker = "extra == 'browser'", specifier = ">=0.16.3" },
     { name = "httpx", specifier = ">=0.27" },
     { name = "lxml", specifier = ">=5" },
     { name = "mcp", specifier = ">=2.3.0" },
-    { name = "msgspec", specifier = ">=0.22.0" },
-    { name = "patchright", specifier = ">=1.64.1" },
+    { name = "msgspec", marker = "extra == 'browser'", specifier = ">=0.22.0" },
+    { name = "patchright", marker = "extra == 'browser'", specifier = ">=1.64.1" },
     { name = "pydantic", specifier = ">=2" },
-    { name = "scrapling", specifier = ">=0.4.15" },
+    { name = "scrapling", marker = "extra == 'browser'", specifier = ">=0.4.15" },
     { name = "soupsieve", specifier = ">=2.5" },
 ]
+provides-extras = ["browser"]
 
 [package.metadata.requires-dev]
 dev = [

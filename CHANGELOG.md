@@ -4,6 +4,15 @@ All notable changes to `career-scout-mcp` are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.3.0] - 2026-12-20
+
+- Added connection-time DNS validation and validated-IP connection pinning (`net_security.py`: `SSRFSafeHTTPTransport` + `SSRFSafeNetworkBackend`) across `verify.py`, `ats_boards.py`, `ats_discovery.py`, and `create_http_client()`, preserving TLS SNI, hostname verification, HTTP `Host`, `trust_env=False`, and hop-by-hop redirect checks (optional browser subprocesses remain outside this transport and require external egress isolation if enabled).
+- Added boundary-aware role and skill search, internship title/employment-type variants, explicit required/excluded terms, primary-stack conflict checks, and bounded local FTS5 candidate scanning.
+- Added tiered shortlist outputs (`recommended` Tier A, `review_required` Tier B, `excluded` Tier C), explicit eligibility uncertainty, and separated `listing_status` from `application_status` in `verify.py`.
+- Added Workable, SmartRecruiters, Recruitee, and Personio XML (XXE/DTD/network-disabled) ATS feeds, optional key-gated Adzuna, and reviewable `manage_ats_boards` discovery.
+- Added transactional SQLite v4 migration (`ats_registry`, `first_seen_at`/`last_seen_at`/`closed_at`, `job_changes`, and `possible_repost` tracking).
+- Kept browser dependencies optional under `[browser]` and documented India internship source coverage limitations.
+
 ## [0.2.0] - 2026-12-19
 
 ### Added

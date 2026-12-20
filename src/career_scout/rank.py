@@ -23,6 +23,7 @@ import re
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime
+from functools import lru_cache
 
 from career_scout.models import (
     DEFAULT_MAX_AGE_DAYS,
@@ -35,6 +36,51 @@ from career_scout.models import (
     normalize_skills,
     to_utc,
 )
+from career_scout.skills import (
+    SKILL_ALIASES,
+    canonicalize_skill,
+    has_internship_signal,
+    skill_present_in_text,
+)
+
+_SKILL_SEARCH_TERMS: dict[str, tuple[str, ...]] = {}
+for _s_alias, _s_canon in SKILL_ALIASES.items():
+    _SKILL_SEARCH_TERMS.setdefault(_s_canon, (_s_canon,))
+    _SKILL_SEARCH_TERMS[_s_canon] = (*_SKILL_SEARCH_TERMS[_s_canon], _s_alias)
+
+
+@dataclass(frozen=True, slots=True)
+class _ProfileCache:
+    resume: list[str]
+    must: set[str]
+    role_patterns: tuple[re.Pattern[str], ...]
+    regions: set[str]
+    skill_terms: tuple[tuple[str, tuple[str, ...]], ...]
+
+
+def _build_profile_cache(profile: ResumeProfile) -> _ProfileCache:
+    resume = normalize_skills(profile.skills)
+    must = {skill for skill in normalize_skills(profile.core_skills) if skill in resume}
+    terms = _role_terms(profile)
+    role_patterns = tuple(
+        re.compile(rf"\b{re.escape(term)}\b") for term in sorted(terms)
+    )
+    regions = _profile_regions(profile)
+    skill_terms = tuple(
+        (
+            skill,
+            _SKILL_SEARCH_TERMS.get(canonicalize_skill(skill), (skill.casefold(),)),
+        )
+        for skill in resume
+    )
+    return _ProfileCache(
+        resume=resume,
+        must=must,
+        role_patterns=role_patterns,
+        regions=regions,
+        skill_terms=skill_terms,
+    )
+
 
 __all__ = [
     "DEFAULT_MIN_SCORE",
@@ -92,12 +138,14 @@ location and recency while its years band is absent, so nothing else would demot
 """
 
 NEUTRAL_SCORE = 50.0
-"""Score used when a signal is genuinely unknown (no band in body, no dates, no skills)."""
+"""Score used when a non-skill signal is genuinely unknown (no band in body, no dates)."""
 
-BODY_SCAN_MIN_SKILL_LEN = 4
-"""Body-text skill scan skips shorter canonical names: scanning ``\\bgo\\b`` would match
-any English sentence, while ``\\bjava\\b`` is safe because it does not match
-"JavaScript"."""
+UNKNOWN_SKILL_SCORE = 25.0
+"""Conservative baseline when a posting exposes zero skill signals (avoids rewarding missing evidence)."""
+
+BODY_SCAN_MIN_SKILL_LEN = 1
+"""Body-text skill scan delegates to ``skills.skill_present_in_text`` which handles
+short and punctuated skills (C, R, Go, C++, C#, .NET, SQL, AWS) contextually."""
 
 BandExtractor = Callable[[str], "tuple[float, float | None, str] | None"]
 
@@ -196,6 +244,7 @@ def extract_experience_band(job: JobPosting) -> ExperienceBand:
     return ExperienceBand()
 
 
+@lru_cache(maxsize=2048)
 def _parse_band_text(text: str | None) -> ExperienceBand | None:
     """First matching band in one body-text source, or None when it states none."""
     if not text or not text.strip():
@@ -270,7 +319,12 @@ def _single_from_line(line: str) -> tuple[float, float | None, str] | None:
 # --------------------------------------------------------------------------------------
 
 
-def score_skills(profile: ResumeProfile, job: JobPosting) -> SkillOverlap:
+def score_skills(
+    profile: ResumeProfile,
+    job: JobPosting,
+    *,
+    _cache: _ProfileCache | None = None,
+) -> SkillOverlap:
     """Overlap between resume skills and the job's skill vocabulary.
 
     Must-have = ``profile.core_skills`` (intersected with ``profile.skills``); everything
@@ -279,18 +333,30 @@ def score_skills(profile: ResumeProfile, job: JobPosting) -> SkillOverlap:
     for the resume's own skill names — so "Hibernate" on the resume matches a body saying
     "Hibernate/JPA" even when the portal sent no skill tags.
     """
-    resume = normalize_skills(profile.skills)
+    resume = _cache.resume if _cache is not None else normalize_skills(profile.skills)
     if not resume:
         return SkillOverlap((), (), NEUTRAL_SCORE, "resume lists no skills to match")
-    must = {skill for skill in normalize_skills(profile.core_skills) if skill in resume}
-    vocabulary = _job_skill_vocabulary(resume, job)
+    must = (
+        _cache.must
+        if _cache is not None
+        else {
+            skill for skill in normalize_skills(profile.core_skills) if skill in resume
+        }
+    )
+    tokens = normalize_skills([*job.skill_hints, *job.tags])
+    vocabulary = set(tokens)
+    skill_terms = _cache.skill_terms if _cache is not None else None
+    vocabulary |= _body_skill_hits(resume, job.description, skill_terms=skill_terms)
+    vocabulary |= _body_skill_hits(
+        resume, job.raw_experience_text, skill_terms=skill_terms
+    )
     matched = tuple(skill for skill in resume if skill in vocabulary)
     missing = tuple(skill for skill in resume if skill not in vocabulary)
     if not vocabulary:
         return SkillOverlap(
             matched,
             missing,
-            NEUTRAL_SCORE,
+            UNKNOWN_SKILL_SCORE,
             "job exposes no skill signals; overlap unknown",
         )
     score = _combine_must_and_nice(resume, must, matched, len(vocabulary))
@@ -358,16 +424,35 @@ def _job_skill_vocabulary(resume: list[str], job: JobPosting) -> set[str]:
     return vocabulary
 
 
-def _body_skill_hits(resume: list[str], description: str | None) -> set[str]:
-    """Resume skills appearing as whole words in the body text (case-insensitive)."""
+def _body_skill_hits(
+    resume: list[str],
+    description: str | None,
+    *,
+    skill_terms: tuple[tuple[str, tuple[str, ...]], ...] | None = None,
+) -> set[str]:
+    """Resume skills appearing in body text via unified boundary/contextual matching."""
     if not description:
         return set()
-    text = description.casefold()
+    lowered = description.casefold()
+    if skill_terms is not None:
+        return {
+            skill
+            for skill, needles in skill_terms
+            if len(skill) >= BODY_SCAN_MIN_SKILL_LEN
+            and any(n in lowered for n in needles)
+            and skill_present_in_text(description, skill)
+        }
     return {
         skill
         for skill in resume
         if len(skill) >= BODY_SCAN_MIN_SKILL_LEN
-        and re.search(rf"\b{re.escape(skill.casefold())}\b", text)
+        and any(
+            n in lowered
+            for n in _SKILL_SEARCH_TERMS.get(
+                canonicalize_skill(skill), (skill.casefold(),)
+            )
+        )
+        and skill_present_in_text(description, skill)
     }
 
 
@@ -566,25 +651,47 @@ def score_job(
     *,
     now: datetime,
     max_age_days: int = DEFAULT_MAX_AGE_DAYS,
+    _cache: _ProfileCache | None = None,
 ) -> FitScore:
     """Weighted combination of the four components, capped when the band excludes.
 
     ``recency=None`` (undated) contributes zero rather than a neutral share, so an
     undated posting cannot equal a freshly dated one on total score.
     """
-    skills = score_skills(profile, job)
+    skills = score_skills(profile, job, _cache=_cache)
     experience = score_experience(profile, extract_experience_band(job))
+    if (
+        profile.seniority_band == "intern"
+        and experience.band_ok
+        and experience.score == NEUTRAL_SCORE
+        and has_internship_signal(job.title, job.employment_types)
+    ):
+        experience = ExperienceAssessment(
+            85.0,
+            True,
+            experience.band,
+            "internship designation matches internship profile",
+        )
     location = score_location(profile, job)
     recency = score_recency(job.posted_at, now=now, max_age_days=max_age_days)
+    eligibility, eligibility_reasons = assess_eligibility(
+        profile, job, experience, _cand_regions=_cache.regions if _cache else None
+    )
     total = _combine_total(
         skills.score, experience.score, location.score, recency.score
     )
     if not experience.band_ok:
         total = min(total, EXP_VIOLATION_SCORE_CAP)
-    if _is_off_domain(profile, job, skills):
+    if _is_off_domain(
+        profile, job, skills, _role_patterns=_cache.role_patterns if _cache else None
+    ):
         total = min(total, OFF_DOMAIN_SCORE_CAP)
     if _oversenior_for_profile(profile, job):
         total = min(total, OVERSENIOR_SCORE_CAP)
+    if _has_title_stack_conflict(profile, job):
+        total = min(total, OFF_DOMAIN_SCORE_CAP)
+    if eligibility == "incompatible":
+        total = min(total, EXP_VIOLATION_SCORE_CAP)
     return FitScore(
         score=total,
         skill_score=skills.score,
@@ -596,6 +703,8 @@ def score_job(
         exp_band_ok=experience.band_ok,
         posted_age_days=recency.age_days,
         why=_build_why(skills, experience, location, recency),
+        eligibility=eligibility,
+        eligibility_reasons=eligibility_reasons,
         breakdown=RankingBreakdown(
             skill_score=skills.score,
             experience_score=experience.score,
@@ -607,29 +716,76 @@ def score_job(
             experience_note=experience.reason,
             location_note=location.reason,
             recency_note=recency.reason,
+            eligibility=eligibility,
+            eligibility_reasons=eligibility_reasons,
         ),
     )
 
 
-def _is_off_domain(
-    profile: ResumeProfile, job: JobPosting, skills: SkillOverlap
-) -> bool:
-    """True when the posting shows no trace of the candidate's role domain.
+_TITLE_STACK_MARKERS: tuple[tuple[str, re.Pattern[str]], ...] = (
+    ("ruby", re.compile(r"\bruby(?:\s+on\s+rails)?\b|\brails\b", re.IGNORECASE)),
+    ("go", re.compile(r"\(\s*go\s*\)|\bgolang\b", re.IGNORECASE)),
+    ("java", re.compile(r"\bjava\b", re.IGNORECASE)),
+    (
+        "c#",
+        re.compile(
+            r"(?<![A-Za-z0-9_+#.])c#(?![A-Za-z0-9_+#.])|\b\.net\b", re.IGNORECASE
+        ),
+    ),
+    ("php", re.compile(r"\bphp\b|\blaravel\b", re.IGNORECASE)),
+    ("rust", re.compile(r"\brust\b", re.IGNORECASE)),
+    ("scala", re.compile(r"\bscala\b", re.IGNORECASE)),
+    ("swift", re.compile(r"\bswift\b|\bios\b", re.IGNORECASE)),
+    ("kotlin", re.compile(r"\bkotlin\b|\bandroid\b", re.IGNORECASE)),
+)
 
-    Domain evidence must come from where the posting declares itself — its title, tags or
-    skill hints. A single skill word buried in the body is not enough: it is how a
-    "Freelance Writer" posting that mentions "REST API" once inherits a backend
-    engineer's score. Two or more matched body skills do count as real evidence.
-    """
+
+def _has_title_stack_conflict(profile: ResumeProfile, job: JobPosting) -> bool:
+    """True when the job title explicitly targets a primary language the candidate lacks."""
+    title = job.title or ""
+    if not title:
+        return False
+    cand_skills = {canonicalize_skill(s) for s in profile.skills}
+    for lang, pat in _TITLE_STACK_MARKERS:
+        if pat.search(title) and lang not in cand_skills:
+            if any(
+                skill_present_in_text(title, cs) for cs in (profile.core_skills or ())
+            ):
+                continue
+            return True
+    return False
+
+
+_SOFTWARE_ROLE_TITLE_RE = re.compile(
+    r"\b(?:software\s+(?:engineer|developer|intern)|backend\s+(?:engineer|developer)|"
+    r"frontend\s+(?:engineer|developer)|full[\s-]?stack\s+(?:engineer|developer)|"
+    r"sde|swe|devops|sre|platform\s+engineer|cloud\s+engineer)\b",
+    re.IGNORECASE,
+)
+
+
+def _is_off_domain(
+    profile: ResumeProfile,
+    job: JobPosting,
+    skills: SkillOverlap,
+    *,
+    _role_patterns: tuple[re.Pattern[str], ...] | None = None,
+) -> bool:
+    """True when the posting shows no trace of the candidate's role domain."""
     if len(skills.matched) >= 3:
         return False
+    title = (job.title or "").casefold()
+    if _SOFTWARE_ROLE_TITLE_RE.search(title) and any(
+        _SOFTWARE_ROLE_TITLE_RE.search(t) for t in (profile.titles or ())
+    ):
+        return False
+    if _role_patterns is not None:
+        if not _role_patterns:
+            return False
+        return not any(pat.search(title) for pat in _role_patterns)
     terms = _role_terms(profile)
     if not terms:
         return False
-    # Title only. Portal tags are not evidence: Remotive labels a writing job with
-    # "REST" and RemoteOK labels an office-assistant job with "MySQL", so a tag match
-    # would hand a backend engineer's score to a posting that is not in his field.
-    title = (job.title or "").casefold()
     return not any(re.search(rf"\b{re.escape(term)}\b", title) for term in terms)
 
 
@@ -641,25 +797,461 @@ _SENIOR_TITLE_MARKERS = (
     "principal",
     "architect",
     "head of",
+    "head,",
     "director",
     "manager",
-    "staff engineer",
+    "staff ",
+    "vice president",
     "vp ",
+    "vp,",
+    "rvp",
+    "avp",
+    "svp",
+    "evp",
     "chief",
+    "c-level",
+    "cto",
+    "cio",
+)
+
+_EXEC_SENIOR_MARKERS = (
+    "vice president",
+    "vp ",
+    "vp,",
+    "rvp",
+    "avp",
+    "svp",
+    "evp",
+    "director",
+    "head of",
+    "chief",
+    "engineering manager",
+    "manager",
+    "staff ",
+    "principal",
+)
+
+_REGION_KEYWORDS: dict[str, tuple[str, ...]] = {
+    "usa": (
+        "usa",
+        "us",
+        "united states",
+        "san francisco",
+        "new york",
+        "seattle",
+        "austin",
+        "boston",
+        "california",
+        "palo alto",
+        "denver",
+        "chicago",
+        "honolulu",
+        "washington, d.c.",
+        "washington dc",
+        "washington, d.c",
+        "d.c",
+        "dc",
+        "ca",
+        "co",
+        "hi",
+        "il",
+        "wa",
+        "ny",
+        "tx",
+        "ma",
+    ),
+    "uk": ("uk", "united kingdom", "london", "manchester"),
+    "canada": ("canada", "toronto", "vancouver", "montreal"),
+    "north_america": ("north america", "amer"),
+    "latam": (
+        "latin america",
+        "latam",
+        "south america",
+        "brazil",
+        "sao paulo",
+        "mexico",
+        "argentina",
+    ),
+    "eu": ("eu", "europe", "european union", "eea"),
+    "germany": ("germany", "berlin", "munich"),
+    "france": ("france", "paris", "strasbourg"),
+    "netherlands": ("netherlands", "amsterdam"),
+    "spain": ("spain", "barcelona"),
+    "ireland": ("ireland", "dublin"),
+    "romania": ("romania", "bucharest"),
+    "poland": ("poland",),
+    "sweden": ("sweden",),
+    "greece": ("greece",),
+    "lithuania": ("lithuania",),
+    "switzerland": ("switzerland", "zurich", "zürich"),
+    "emea": ("emea", "dubai", "uae", "egypt", "south africa"),
+    "apac": (
+        "apac",
+        "asia",
+        "singapore",
+        "seoul",
+        "south korea",
+        "tokyo",
+        "sydney",
+        "melbourne",
+        "australia",
+        "new zealand",
+        "american samoa",
+    ),
+    "chile": ("chile",),
+    "india": (
+        "india",
+        "bengaluru",
+        "bangalore",
+        "pune",
+        "hyderabad",
+        "mumbai",
+        "delhi",
+        "gurgaon",
+        "gurugram",
+        "noida",
+        "chennai",
+        "ahmedabad",
+        "kochi",
+        "kolkata",
+    ),
+}
+
+_WORLDWIDE_RE = re.compile(
+    r"\b(?:anywhere\s+in\s+the\s+world|worldwide|global|work\s+from\s+anywhere)\b",
+    re.IGNORECASE,
+)
+
+_GEO_RESTRICTION_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
+    (
+        "usa",
+        re.compile(
+            r"\b(?:usa?\s+only|us\s+residents?\s+only|united\s+states\s+only|"
+            r"remote\s+in\s+(?:the\s+)?(?:usa?|united\s+states)|"
+            r"usa?\s*[-–]\s*remote\s+eligible|san\s+francisco\s+bay\s+area\s+or\s+remote\s*\(west\s+coast)\b",
+            re.IGNORECASE,
+        ),
+    ),
+    (
+        "uk",
+        re.compile(
+            r"\b(?:uk\s+only|united\s+kingdom\s+only|based\s+in\s+the\s+uk)\b",
+            re.IGNORECASE,
+        ),
+    ),
+    (
+        "canada",
+        re.compile(
+            r"\b(?:canada\s+only|remote\s+in\s+canada|"
+            r"only\s+(?:open\s+to\s+)?candidates\s+(?:residing|based)\s+in\s+canada)\b",
+            re.IGNORECASE,
+        ),
+    ),
+    (
+        "north_america",
+        re.compile(
+            r"\b(?:north\s+america\s+only|us\s*/\s*canada\s+only|amer\s+only)\b",
+            re.IGNORECASE,
+        ),
+    ),
+    (
+        "latam",
+        re.compile(
+            r"\b(?:latin\s+america\s+only|latam\s+only|south\s+america\s+only)\b",
+            re.IGNORECASE,
+        ),
+    ),
+    (
+        "eu",
+        re.compile(
+            r"\b(?:eu\s+only|europe\s+only|european\s+union\s+only|eea\s+only)\b",
+            re.IGNORECASE,
+        ),
+    ),
+    ("emea", re.compile(r"\b(?:emea\s+only|emea)\b", re.IGNORECASE)),
+    ("apac", re.compile(r"\b(?:apac\s+only|asia\s+only|apac)\b", re.IGNORECASE)),
+    (
+        "india",
+        re.compile(
+            r"\b(?:india\s+only|anywhere\s+in\s+india|pan\s+india)\b", re.IGNORECASE
+        ),
+    ),
 )
 
 
-def _oversenior_for_profile(profile: ResumeProfile, job: JobPosting) -> bool:
-    """True when the title asks for a level well above the candidate's.
+_REGION_KEYWORD_RES: dict[str, re.Pattern[str]] = {
+    region: re.compile(
+        r"\b(?:" + "|".join(re.escape(t) for t in terms) + r")\b",
+        re.IGNORECASE,
+    )
+    for region, terms in _REGION_KEYWORDS.items()
+}
+_EU_COUNTRIES = frozenset(
+    {"germany", "france", "netherlands", "spain", "ireland", "poland", "sweden"}
+)
 
-    Only applies to early-career/intern profiles: a 0.7-year engineer should not be
-    shortlisted for a "Lead Data Engineer", and postings that omit a years band never
-    trigger the experience check.
-    """
-    if profile.seniority_band not in ("intern", "early_career", "unknown"):
-        return False
+_WORK_AUTH_RE = re.compile(
+    r"\b(?:authori[sz](?:ed|ation)\s+to\s+work|work\s+authori[sz]ation|"
+    r"(?:unable to|cannot|do not|no)\s+(?:provide\s+)?(?:visa\s+)?sponsor(?:ship)?)\b",
+    re.IGNORECASE,
+)
+_MANAGEMENT_TITLE_RE = re.compile(
+    r"\b(?:engineering manager|manager(?:\s+[IV]+)?,\s+engineering|"
+    r"director of engineering|head of engineering|vice president of engineering)\b",
+    re.IGNORECASE,
+)
+_IC_TARGET_RE = re.compile(
+    r"\b(?:engineer|developer|architect|programmer|sre)\b", re.IGNORECASE
+)
+_MANAGEMENT_TARGET_RE = re.compile(
+    r"\b(?:manager|director|head|vp|president|chief)\b", re.IGNORECASE
+)
+_REMOTE_TITLE_REGION_RE = re.compile(r"\|\s*([^|]+?)\s*\|\s*remote\b", re.IGNORECASE)
+_GEO_REQUIREMENT_WORD_RE = re.compile(
+    r"\b(?:only|remote|based|anywhere|pan)\b", re.IGNORECASE
+)
+_GEO_EXCLUSIONS_RE = re.compile(
+    r"\b(?:except(?:\s+for)?|excluding|not\s+(?:available|eligible)\s+in)"
+    r"\s+(?:the\s+)?([^.;!\n]+)",
+    re.IGNORECASE,
+)
+
+
+def _profile_regions(profile: ResumeProfile) -> set[str]:
+    regions: set[str] = set()
+    for loc in profile.locations:
+        low = loc.casefold().strip()
+        if not low or low == "remote":
+            continue
+        for region, pat in _REGION_KEYWORD_RES.items():
+            if pat.search(low):
+                regions.add(region)
+        if "india" in regions:
+            regions.update({"apac"})
+        if "usa" in regions or "canada" in regions:
+            regions.add("north_america")
+        if regions & _EU_COUNTRIES:
+            regions.add("eu")
+        if regions & {"uk", "eu", "switzerland"}:
+            regions.add("emea")
+    return regions
+
+
+def _job_required_regions(job: JobPosting) -> tuple[set[str], list[set[str]], bool]:
+    """Read structured location and explicit hiring geography separately."""
+    loc_text = " ; ".join(job.locations)
+    description = job.description or ""
+    worldwide = bool(_WORLDWIDE_RE.search(loc_text))
+    locations: set[str] = set()
+    requirements: set[str] = set()
+    title_region = _REMOTE_TITLE_REGION_RE.search(job.title)
+    if title_region:
+        for region, pattern in _REGION_KEYWORD_RES.items():
+            if pattern.fullmatch(title_region[1].strip()):
+                locations.add(region)
+    has_restriction_word = bool(_GEO_REQUIREMENT_WORD_RE.search(description))
+    for region, pat in _GEO_RESTRICTION_PATTERNS:
+        if pat.search(loc_text):
+            locations.add(region)
+        if (
+            has_restriction_word
+            and pat.search(description)
+            and (
+                region not in ("emea", "apac")
+                or re.search(rf"\b{region}\s+only\b", description, re.IGNORECASE)
+            )
+        ):
+            requirements.add(region)
+
+    if not locations and not worldwide:
+        for region, pat in _REGION_KEYWORD_RES.items():
+            if pat.search(loc_text):
+                locations.add(region)
+
+    requirement_groups = [requirements] if requirements else []
+    if len(requirements) > 1:
+        requirement_groups = [
+            matches
+            for clause in re.split(r"[;.!?\n]+", description)
+            if (
+                matches := {
+                    region
+                    for region, pattern in _GEO_RESTRICTION_PATTERNS
+                    if region in requirements
+                    and pattern.search(clause)
+                    and (
+                        region not in ("emea", "apac")
+                        or re.search(rf"\b{region}\s+only\b", clause, re.IGNORECASE)
+                    )
+                }
+            )
+        ] or requirement_groups
+    return locations, requirement_groups, worldwide
+
+
+def assess_eligibility(
+    profile: ResumeProfile,
+    job: JobPosting,
+    experience: ExperienceAssessment,
+    *,
+    _cand_regions: set[str] | None = None,
+) -> tuple[str, list[str]]:
+    """Classify posting eligibility as ``eligible``, ``incompatible``, or ``unknown``."""
+    reasons: list[str] = []
+    incompatible = False
+    unknown = False
+
+    if not experience.band_ok:
+        incompatible = True
+        reasons.append(experience.reason)
+
+    title_padded = f" {(job.title or '').casefold()} "
+    if (
+        profile.seniority_band == "intern"
+        and profile.titles
+        and all(has_internship_signal(title, ()) for title in profile.titles)
+        and not has_internship_signal(job.title, job.employment_types)
+    ):
+        incompatible = True
+        reasons.append(
+            "profile targets internships and the posting has no internship designation"
+        )
+    elif profile.seniority_band == "intern" and any(
+        m in title_padded for m in _SENIOR_TITLE_MARKERS
+    ):
+        incompatible = True
+        reasons.append("title seniority is incompatible with internship profile")
+    elif profile.seniority_band in ("early_career", "unknown") and any(
+        m in title_padded for m in _EXEC_SENIOR_MARKERS
+    ):
+        incompatible = True
+        reasons.append(
+            "executive/management/staff seniority incompatible with early-career profile"
+        )
+    elif (
+        profile.seniority_band == "mid"
+        and (profile.years_experience or 0.0) < 4.0
+        and any(
+            m in title_padded
+            for m in (
+                "staff ",
+                "principal",
+                "director",
+                "vice president",
+                "vp ",
+                "vp,",
+                "head of",
+            )
+        )
+    ):
+        incompatible = True
+        reasons.append(
+            "staff/principal/executive title incompatible with mid-level experience"
+        )
+    elif (
+        _MANAGEMENT_TITLE_RE.search(job.title)
+        and profile.titles
+        and all(_IC_TARGET_RE.search(title) for title in profile.titles)
+        and not any(_MANAGEMENT_TARGET_RE.search(title) for title in profile.titles)
+    ):
+        incompatible = True
+        reasons.append(
+            "engineering management role conflicts with individual contributor targets"
+        )
+
+    remote = _job_is_remote(job)
+    cand_regions = (
+        _cand_regions if _cand_regions is not None else _profile_regions(profile)
+    )
+    location_regions, requirements, is_worldwide = _job_required_regions(job)
+    req_regions = set().union(*requirements) if requirements else location_regions
+    description = job.description or ""
+    if _WORK_AUTH_RE.search(description):
+        unknown = True
+        reasons.append("work authorization requirement requires candidate confirmation")
+
+    if remote is True:
+        excluded_regions = {
+            region
+            for clause in _GEO_EXCLUSIONS_RE.findall(
+                "\n".join((*job.locations, description))
+            )
+            for region, pattern in _REGION_KEYWORD_RES.items()
+            if pattern.search(clause)
+        }
+        if cand_regions & excluded_regions:
+            incompatible = True
+            reasons.append("candidate region is explicitly excluded from remote hiring")
+        elif excluded_regions and not cand_regions:
+            unknown = True
+            reasons.append(
+                "remote hiring excludes locations; candidate country unstated"
+            )
+        for regions in (location_regions, *requirements):
+            if not regions:
+                continue
+            if not cand_regions:
+                unknown = True
+                reasons.append(
+                    "remote hiring region restricted; candidate country unstated"
+                )
+            elif (
+                not (cand_regions & regions)
+                and "eu" in cand_regions
+                and (regions & _EU_COUNTRIES and not cand_regions & _EU_COUNTRIES)
+            ):
+                unknown = True
+                reasons.append("candidate's specific European country is unstated")
+            elif not (cand_regions & regions):
+                incompatible = True
+                reasons.append(
+                    f"remote region restricted to {', '.join(sorted(regions))}"
+                )
+        if not is_worldwide and not req_regions:
+            unknown = True
+            reasons.append("remote eligibility unstated (location uncertain)")
+    elif remote is False and not _location_overlap(job, profile) and job.locations:
+        if req_regions and cand_regions and not (cand_regions & req_regions):
+            incompatible = True
+            reasons.append(
+                f"on-site country ({', '.join(sorted(req_regions))}) does not match candidate region"
+            )
+        elif profile.remote_preference == "remote":
+            unknown = True
+            reasons.append("on-site job in another city (candidate prefers remote)")
+        else:
+            unknown = True
+            reasons.append(
+                "on-site city differs from candidate location (relocation may be required)"
+            )
+    elif remote is None and (not job.locations or not _location_overlap(job, profile)):
+        if req_regions and cand_regions and not (cand_regions & req_regions):
+            incompatible = True
+            reasons.append(f"location restricted to {', '.join(sorted(req_regions))}")
+        elif req_regions and cand_regions and (cand_regions & req_regions):
+            pass
+        else:
+            unknown = True
+            reasons.append("workplace remoteness and regional eligibility unstated")
+
+    if incompatible:
+        return "incompatible", reasons
+    if unknown:
+        return "unknown", reasons
+    return "eligible", reasons
+
+
+def _oversenior_for_profile(profile: ResumeProfile, job: JobPosting) -> bool:
+    """True when the title asks for a level well above the candidate's."""
     title = f" {(job.title or '').casefold()} "
-    return any(marker in title for marker in _SENIOR_TITLE_MARKERS)
+    if profile.seniority_band in ("intern", "early_career", "unknown"):
+        return any(marker in title for marker in _SENIOR_TITLE_MARKERS)
+    if profile.seniority_band == "mid" and (profile.years_experience or 0.0) <= 3.0:
+        return any(
+            marker in title
+            for marker in ("senior", "sr.", "sr ", "staff ", "principal", "lead")
+        )
+    return False
 
 
 _GENERIC_ROLE_WORDS = frozenset(
@@ -679,6 +1271,10 @@ _GENERIC_ROLE_WORDS = frozenset(
         "dev",
         "intern",
         "trainee",
+        "associate",
+        "graduate",
+        "entry",
+        "level",
         "senior",
         "junior",
         "lead",
@@ -785,16 +1381,23 @@ def rank_jobs(
             max_age_days=max_age_days,
             generated_at=to_utc(now),
         )
+    cache = _build_profile_cache(profile)
     entries = [
         RankedJob(
             job=job,
-            fit=score_job(profile, job, now=now, max_age_days=max_age_days),
+            fit=score_job(
+                profile, job, now=now, max_age_days=max_age_days, _cache=cache
+            ),
         )
         for job in jobs
     ]
     ranked, excluded = _partition_and_sort(entries, min_score)
+    recommended = [e for e in ranked if e.fit.eligibility == "eligible"]
+    review_required = [e for e in ranked if e.fit.eligibility == "unknown"]
     return JobRankingResult(
         ranked=ranked,
+        recommended=recommended,
+        review_required=review_required,
         excluded=excluded,
         max_age_days=max_age_days,
         notes=_ranking_notes(ranked, excluded),
@@ -810,7 +1413,9 @@ def _partition_and_sort(
         (
             entry
             for entry in entries
-            if entry.fit.exp_band_ok and entry.fit.score >= min_score
+            if entry.fit.exp_band_ok
+            and entry.fit.eligibility != "incompatible"
+            and entry.fit.score >= min_score
         ),
         key=_rank_sort_key,
     )
@@ -818,7 +1423,9 @@ def _partition_and_sort(
         (
             entry
             for entry in entries
-            if not entry.fit.exp_band_ok or entry.fit.score < min_score
+            if not entry.fit.exp_band_ok
+            or entry.fit.eligibility == "incompatible"
+            or entry.fit.score < min_score
         ),
         key=_rank_sort_key,
     )
@@ -842,10 +1449,22 @@ def _ranking_notes(ranked: list[RankedJob], excluded: list[RankedJob]) -> list[s
     """Caveats the caller must see: why entries were held back, and what that means."""
     notes = []
     violations = sum(1 for entry in excluded if not entry.fit.exp_band_ok)
+    elig_excluded = sum(
+        1 for entry in excluded if entry.fit.eligibility == "incompatible"
+    )
+    uncertain = sum(1 for entry in ranked if entry.fit.eligibility == "unknown")
     undated = sum(1 for entry in ranked if entry.job.is_undated)
     if violations:
         notes.append(
             f"{violations} posting(s) excluded for experience-band violations (see `excluded`)"
+        )
+    if elig_excluded:
+        notes.append(
+            f"{elig_excluded} posting(s) excluded for explicit eligibility incompatibility"
+        )
+    if uncertain:
+        notes.append(
+            f"{uncertain} shortlist posting(s) have uncertain regional/remote eligibility"
         )
     if undated:
         notes.append(

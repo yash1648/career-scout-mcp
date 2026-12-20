@@ -56,6 +56,9 @@ path = "src/career_scout/__init__.py"
 # does not match this import name, so the package dir is declared explicitly.
 packages = ["src/career_scout"]
 
+[tool.hatch.build.targets.sdist]
+exclude = ["/benchmarks", "/docs/RELEASE-HARDENING-v0.3.0.md"]
+
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 asyncio_mode = "auto"

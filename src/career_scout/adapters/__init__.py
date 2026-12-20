@@ -1,5 +1,6 @@
 """Job-portal adapters (one module per portal, common fetch/health protocol)."""
 
+from career_scout.adapters.adzuna import AdzunaAdapter
 from career_scout.adapters.arbeitnow import ArbeitnowAdapter
 from career_scout.adapters.ats_boards import ATSBoardsAdapter
 from career_scout.adapters.browser import BrowserAdapter
@@ -24,6 +25,7 @@ from career_scout.adapters.weworkremotely import WeWorkRemotelyAdapter
 
 __all__ = [
     "ATSBoardsAdapter",
+    "AdzunaAdapter",
     "ArbeitnowAdapter",
     "BaytScraplingAdapter",
     "BrowserAdapter",

@@ -1,0 +1,882 @@
+{
+  "scope": "Single analyst role-fit review. A relevant label requires substantive role/stack fit at the requested level. Ambiguous is retained in the returned denominator but contributes no relevance credit. Geography is tracked separately by the ranking verdict. Query labels are independent of candidate geography and credential requirements. The corpus pool covers title and structured internship signals, with no exhaustiveness claim outside that pool.",
+  "rankings": {
+    "Software Engineer": [
+      {
+        "title": "Full Stack Java Developer Job Opening in Infosys Limited at Bengaluru",
+        "url": "https://www.freshersworld.com/jobs/full-stack-java-developer-in-bengaluru-for-infosys-limited-2955104",
+        "eligibility": "unknown",
+        "rank": 1,
+        "label": "relevant"
+      },
+      {
+        "title": "Java Developer Jobs Opening in JDS advisory LLP at Thaltej, Ahmedabad",
+        "url": "https://www.freshersworld.com/jobs/java-developer-jobs-opening-in-jds-advisory-llp-at-thaltej-ahmedabad-2954868",
+        "eligibility": "unknown",
+        "rank": 2,
+        "label": "relevant"
+      },
+      {
+        "title": "Full Stack Java Developer Job Opening in For a Client of TeamLease Digital at Any",
+        "url": "https://www.freshersworld.com/jobs/full-stack-java-developer-in-any-for-for-a-client-of-teamlease-digital-2943029",
+        "eligibility": "eligible",
+        "rank": 3,
+        "label": "relevant"
+      },
+      {
+        "title": "Sciative Solutions- Data Engineer - Python/Spark",
+        "url": "https://www.hirist.com/j/sciative-solutions-data-engineer-pythonspark-1-3-yrs-1688096",
+        "eligibility": "unknown",
+        "rank": 4,
+        "label": "irrelevant"
+      },
+      {
+        "title": "Moolya - Junior Java Developer",
+        "url": "https://www.hirist.com/j/moolya-junior-java-developer-1690132",
+        "eligibility": "unknown",
+        "rank": 5,
+        "label": "relevant"
+      },
+      {
+        "title": "Sciative Solutions - Software Developer - Python/Django/Flask",
+        "url": "https://www.hirist.com/j/sciative-solutions-software-developer-pythondjangoflask-1-3-yrs-1688108",
+        "eligibility": "unknown",
+        "rank": 6,
+        "label": "relevant"
+      },
+      {
+        "title": "Associate Engineer Job Opening in For a Client of TeamLease Digital at Pune",
+        "url": "https://www.freshersworld.com/jobs/associate-engineer-in-pune-for-for-a-client-of-teamlease-digital-2955621",
+        "eligibility": "eligible",
+        "rank": 7,
+        "label": "ambiguous"
+      },
+      {
+        "title": "IT Associate - Software Job Opening in MORDMINI TECHNOLOGY PRIVATE LIMITED at Bengaluru",
+        "url": "https://www.freshersworld.com/jobs/it-associate-software-in-bengaluru-for-mordmini-technology-private-limited-2955665",
+        "eligibility": "unknown",
+        "rank": 8,
+        "label": "ambiguous"
+      },
+      {
+        "title": "Associate Counsel, Vendor and Provider Contracting",
+        "url": "https://weworkremotely.com/remote-jobs/clover-health-associate-counsel-vendor-and-provider-contracting?utm_source=rss&utm_medium=feed&utm_campaign=remote-devops-sysadmin-jobs",
+        "eligibility": "eligible",
+        "rank": 9,
+        "label": "irrelevant"
+      },
+      {
+        "title": "Junior Graduate Mechanical Engineer Jobs Opening in PaptecSERVICES at Kanchipuram, Chennai-Others, Chennai",
+        "url": "https://www.freshersworld.com/jobs/junior-graduate-mechanical-engineer-jobs-opening-in-paptecservices-at-kanchipuram-chennai-others-chennai-2955362",
+        "eligibility": "unknown",
+        "rank": 10,
+        "label": "irrelevant"
+      }
+    ],
+    "Python Developer": [
+      {
+        "title": "Backend Engineer (Ruby), AI Engineering: AI Catalog",
+        "url": "https://weworkremotely.com/remote-jobs/gitlab-backend-engineer-ruby-ai-engineering-ai-catalog?utm_source=rss&utm_medium=feed&utm_campaign=remote-back-end-programming-jobs",
+        "eligibility": "eligible",
+        "rank": 1,
+        "label": "irrelevant"
+      },
+      {
+        "title": "Trendlyne - Backend Engineer - Python",
+        "url": "https://www.hirist.com/j/trendlyne-backend-engineer-python-1687904",
+        "eligibility": "unknown",
+        "rank": 2,
+        "label": "relevant"
+      },
+      {
+        "title": "Senior Software Engineer, Ads",
+        "url": "https://weworkremotely.com/remote-jobs/reddit-senior-software-engineer-ads-1?utm_source=rss&utm_medium=feed&utm_campaign=remote-full-stack-programming-jobs",
+        "eligibility": "eligible",
+        "rank": 3,
+        "label": "irrelevant"
+      },
+      {
+        "title": "Sr Software Development Engineer",
+        "url": "https://weworkremotely.com/remote-jobs/beyondtrust-sr-software-development-engineer?utm_source=rss&utm_medium=feed&utm_campaign=remote-full-stack-programming-jobs",
+        "eligibility": "eligible",
+        "rank": 4,
+        "label": "ambiguous"
+      },
+      {
+        "title": "Backend Engineer (Go), Primitives: Workflow Engine",
+        "url": "https://weworkremotely.com/remote-jobs/gitlab-backend-engineer-go-primitives-workflow-engine?utm_source=rss&utm_medium=feed&utm_campaign=remote-back-end-programming-jobs",
+        "eligibility": "eligible",
+        "rank": 5,
+        "label": "irrelevant"
+      },
+      {
+        "title": "Sciative Solutions - Software Developer - Python/Django/Flask",
+        "url": "https://www.hirist.com/j/sciative-solutions-software-developer-pythondjangoflask-1-3-yrs-1688108",
+        "eligibility": "unknown",
+        "rank": 6,
+        "label": "relevant"
+      },
+      {
+        "title": "Staff Software Engineer",
+        "url": "https://weworkremotely.com/remote-jobs/wrike-staff-software-engineer-1?utm_source=rss&utm_medium=feed&utm_campaign=remote-back-end-programming-jobs",
+        "eligibility": "eligible",
+        "rank": 7,
+        "label": "ambiguous"
+      },
+      {
+        "title": "Sciative Solutions- Data Engineer - Python/Spark",
+        "url": "https://www.hirist.com/j/sciative-solutions-data-engineer-pythonspark-1-3-yrs-1688096",
+        "eligibility": "unknown",
+        "rank": 8,
+        "label": "irrelevant"
+      },
+      {
+        "title": "Intermediate Backend Engineer, Abuse Engineering",
+        "url": "https://weworkremotely.com/remote-jobs/gitlab-intermediate-backend-engineer-abuse-engineering?utm_source=rss&utm_medium=feed&utm_campaign=remote-back-end-programming-jobs",
+        "eligibility": "eligible",
+        "rank": 9,
+        "label": "irrelevant"
+      },
+      {
+        "title": "Intermediate Backend Engineer, Pipeline Authoring",
+        "url": "https://weworkremotely.com/remote-jobs/gitlab-intermediate-backend-engineer-pipeline-authoring?utm_source=rss&utm_medium=feed&utm_campaign=remote-back-end-programming-jobs",
+        "eligibility": "eligible",
+        "rank": 10,
+        "label": "irrelevant"
+      },
+      {
+        "title": "EdgeVerve - Senior Software Engineer - Java/Spring Boot",
+        "url": "https://www.hirist.com/j/edgeverve-senior-software-engineer-javaspring-boot-1690454",
+        "eligibility": "unknown",
+        "rank": 11,
+        "label": "irrelevant"
+      },
+      {
+        "title": "Intermediate Backend Engineer",
+        "url": "https://weworkremotely.com/remote-jobs/gitlab-intermediate-backend-engineer?utm_source=rss&utm_medium=feed&utm_campaign=remote-back-end-programming-jobs",
+        "eligibility": "eligible",
+        "rank": 12,
+        "label": "ambiguous"
+      },
+      {
+        "title": "Verismart.ai - Python Backend AI Engineer",
+        "url": "https://www.hirist.com/j/verismart-ai-python-backend-ai-engineer-1687504",
+        "eligibility": "unknown",
+        "rank": 13,
+        "label": "relevant"
+      },
+      {
+        "title": "Backend Engineer, Source Code: Repository Services (Ruby)",
+        "url": "https://weworkremotely.com/remote-jobs/gitlab-backend-engineer-source-code-repository-services-ruby?utm_source=rss&utm_medium=feed&utm_campaign=remote-back-end-programming-jobs",
+        "eligibility": "eligible",
+        "rank": 14,
+        "label": "irrelevant"
+      },
+      {
+        "title": "GPU Validation Engineer - Python Automation",
+        "url": "https://www.hirist.com/j/gpu-validation-engineer-python-automation-1690452",
+        "eligibility": "unknown",
+        "rank": 15,
+        "label": "irrelevant"
+      },
+      {
+        "title": "66degrees - Python Full Stack Developer",
+        "url": "https://www.hirist.com/j/66degrees-python-full-stack-developer-1688112",
+        "eligibility": "unknown",
+        "rank": 16,
+        "label": "relevant"
+      },
+      {
+        "title": "EXL - Data Analytics Consultant - SAS/Python",
+        "url": "https://www.hirist.com/j/exl-data-analytics-consultant-saspython-1689862",
+        "eligibility": "unknown",
+        "rank": 17,
+        "label": "irrelevant"
+      },
+      {
+        "title": "Senior Backend Software Engineer, Personal Loans",
+        "url": "https://weworkremotely.com/remote-jobs/upstart-senior-backend-software-engineer-personal-loans?utm_source=rss&utm_medium=feed&utm_campaign=remote-back-end-programming-jobs",
+        "eligibility": "eligible",
+        "rank": 18,
+        "label": "ambiguous"
+      },
+      {
+        "title": "ALTEN - Backend Engineer - Python & Cypher",
+        "url": "https://www.hirist.com/j/alten-backend-engineer-python-cypher-1687371",
+        "eligibility": "unknown",
+        "rank": 19,
+        "label": "relevant"
+      },
+      {
+        "title": "Xneeti - Backend Developer - Node.js/Python",
+        "url": "https://www.hirist.com/j/xneeti-backend-developer-node-jspython-3-6-yrs-1689895",
+        "eligibility": "unknown",
+        "rank": 20,
+        "label": "relevant"
+      }
+    ],
+    "DevOps Engineer": [
+      {
+        "title": "OneData Software Solutions - DevOps Engineer - AWS",
+        "url": "https://www.hirist.com/j/onedata-software-solutions-devops-engineer-aws-1689262",
+        "eligibility": "unknown",
+        "rank": 1,
+        "label": "relevant"
+      },
+      {
+        "title": "Logic Monitor - DevOps Engineer",
+        "url": "https://www.hirist.com/j/logic-monitor-devops-engineer-1688729",
+        "eligibility": "unknown",
+        "rank": 2,
+        "label": "relevant"
+      },
+      {
+        "title": "Euphoric Thought Technologies - DevOps Engineer - CI/CD Pipeline",
+        "url": "https://www.hirist.com/j/euphoric-thought-technologies-devops-engineer-cicd-pipeline-3-5-yrs-1686919",
+        "eligibility": "unknown",
+        "rank": 3,
+        "label": "relevant"
+      },
+      {
+        "title": "Data Engineer [Immediate Joining Needed]",
+        "url": "https://weworkremotely.com/remote-jobs/solvative-data-engineer-immediate-joining-needed?utm_source=rss&utm_medium=feed&utm_campaign=remote-devops-sysadmin-jobs",
+        "eligibility": "eligible",
+        "rank": 4,
+        "label": "irrelevant"
+      },
+      {
+        "title": "Info Origin - Cloud Computing Engineer - AWS DevOps",
+        "url": "https://www.hirist.com/j/info-origin-cloud-computing-engineer-aws-devops-1689640",
+        "eligibility": "unknown",
+        "rank": 5,
+        "label": "relevant"
+      },
+      {
+        "title": "ZenTrades - DevOps Engineer - AWS/GCP",
+        "url": "https://www.hirist.com/j/zentrades-devops-engineer-awsgcp-1685882",
+        "eligibility": "unknown",
+        "rank": 6,
+        "label": "relevant"
+      },
+      {
+        "title": "Intel - Cloud Software Development Engineer - Kubernetes/DevOps",
+        "url": "https://www.hirist.com/j/intel-cloud-software-development-engineer-kubernetesdevops-1689221",
+        "eligibility": "unknown",
+        "rank": 7,
+        "label": "relevant"
+      },
+      {
+        "title": "BlackBuck - DevOps Engineer",
+        "url": "https://www.hirist.com/j/blackbuck-devops-engineer-1688747",
+        "eligibility": "unknown",
+        "rank": 8,
+        "label": "relevant"
+      },
+      {
+        "title": "Professional Services DevOps Architect",
+        "url": "https://weworkremotely.com/remote-jobs/jfrog-professional-services-devops-architect?utm_source=rss&utm_medium=feed&utm_campaign=remote-devops-sysadmin-jobs",
+        "eligibility": "eligible",
+        "rank": 9,
+        "label": "ambiguous"
+      },
+      {
+        "title": "Principal DevSecOps Engineer",
+        "url": "https://weworkremotely.com/remote-jobs/upgrade-principal-devsecops-engineer?utm_source=rss&utm_medium=feed&utm_campaign=remote-devops-sysadmin-jobs",
+        "eligibility": "eligible",
+        "rank": 10,
+        "label": "irrelevant"
+      },
+      {
+        "title": "DevOps Engineer - CI/CD Pipeline",
+        "url": "https://www.hirist.com/j/devops-engineer-cicd-pipeline-1687032",
+        "eligibility": "unknown",
+        "rank": 11,
+        "label": "relevant"
+      },
+      {
+        "title": "Senior Federal Enterprise Solution Architect",
+        "url": "https://weworkremotely.com/remote-jobs/collibra-senior-federal-enterprise-solution-architect?utm_source=rss&utm_medium=feed&utm_campaign=remote-devops-sysadmin-jobs",
+        "eligibility": "eligible",
+        "rank": 12,
+        "label": "irrelevant"
+      },
+      {
+        "title": "C G Vak Softwares & Exports - DevOps Engineer - Kubernetes",
+        "url": "https://www.hirist.com/j/c-g-vak-softwares-exports-devops-engineer-kubernetes-1687055",
+        "eligibility": "unknown",
+        "rank": 13,
+        "label": "relevant"
+      },
+      {
+        "title": "Associate Forward Deployed Engineer (FDE)",
+        "url": "https://weworkremotely.com/remote-jobs/databricks-associate-forward-deployed-engineer-fde?utm_source=rss&utm_medium=feed&utm_campaign=remote-devops-sysadmin-jobs",
+        "eligibility": "eligible",
+        "rank": 14,
+        "label": "irrelevant"
+      },
+      {
+        "title": "StashFin - DevOps Engineer",
+        "url": "https://www.hirist.com/j/stashfin-devops-engineer-1686595",
+        "eligibility": "unknown",
+        "rank": 15,
+        "label": "relevant"
+      },
+      {
+        "title": "Mactores - Associate DevOps Engineer - AWS",
+        "url": "https://www.hirist.com/j/mactores-associate-devops-engineer-aws-1688301",
+        "eligibility": "eligible",
+        "rank": 16,
+        "label": "relevant"
+      },
+      {
+        "title": "Solution Engineer - Vehicle OS",
+        "url": "https://www.arbeitnow.com/jobs/companies/applied/solution-engineer-vehicle-os-stuttgart-308295",
+        "eligibility": "unknown",
+        "rank": 17,
+        "label": "irrelevant"
+      },
+      {
+        "title": "Binocs - DevOps Engineer",
+        "url": "https://www.hirist.com/j/binocs-devops-engineer-1689228",
+        "eligibility": "unknown",
+        "rank": 18,
+        "label": "relevant"
+      },
+      {
+        "title": "Senior CloudOps Engineer (Network Engineer)",
+        "url": "https://weworkremotely.com/remote-jobs/wrike-senior-cloudops-engineer-network-engineer?utm_source=rss&utm_medium=feed&utm_campaign=remote-devops-sysadmin-jobs",
+        "eligibility": "eligible",
+        "rank": 19,
+        "label": "relevant"
+      },
+      {
+        "title": "OneStack Technologies - DevOps Engineer",
+        "url": "https://www.hirist.com/j/onestack-technologies-devops-engineer-1688449",
+        "eligibility": "unknown",
+        "rank": 20,
+        "label": "relevant"
+      }
+    ],
+    "Software Engineering Intern": []
+  },
+  "intern_query_pool": [
+    {
+      "title": "Software Engineer, Internship - Connectivity Platform and Product",
+      "url": "https://jobs.lever.co/palantir/130ee501-bd22-4d44-b651-39581ef97743",
+      "label": "relevant",
+      "baseline_match": true,
+      "final_match": true
+    },
+    {
+      "title": "Pflichtpraktikum als Grafikdesigner (gn)",
+      "url": "https://www.arbeitnow.com/jobs/companies/sofatutor-gmbh/remote-pflichtpraktikum-als-grafikdesigner-gn-berlin-380347",
+      "label": "irrelevant",
+      "baseline_match": false,
+      "final_match": false
+    },
+    {
+      "title": "Product Designer, Internship",
+      "url": "https://jobs.lever.co/palantir/44129013-01e0-4699-8fc1-7a189bb37b63",
+      "label": "irrelevant",
+      "baseline_match": true,
+      "final_match": false
+    },
+    {
+      "title": "Software Engineer, Intern",
+      "url": "https://stripe.com/jobs/search?gh_jid=8130807",
+      "label": "relevant",
+      "baseline_match": true,
+      "final_match": true
+    },
+    {
+      "title": "Talent Development Internship (Master's or PHD)",
+      "url": "https://remoteok.com/remote-jobs/remote-talent-development-internship-masters-or-phd-j-s-held-llc-1139009",
+      "label": "irrelevant",
+      "baseline_match": true,
+      "final_match": false
+    },
+    {
+      "title": "Software Engineer, Internship - Infrastructure",
+      "url": "https://jobs.lever.co/palantir/f221738b-e97c-4ce3-a12a-17ada2b855e4",
+      "label": "relevant",
+      "baseline_match": true,
+      "final_match": true
+    },
+    {
+      "title": "Software Engineer, Intern (Summer)",
+      "url": "https://stripe.com/jobs/search?gh_jid=8130805",
+      "label": "relevant",
+      "baseline_match": true,
+      "final_match": true
+    },
+    {
+      "title": "Software Engineer, Internship - Defense Tech",
+      "url": "https://jobs.lever.co/palantir/a483f41b-0da9-42ea-8ed6-cbf6eb93cc6d",
+      "label": "relevant",
+      "baseline_match": true,
+      "final_match": true
+    },
+    {
+      "title": "Software Engineer, Internship - Query Engines",
+      "url": "https://jobs.lever.co/palantir/3e59369e-1392-42f2-8d03-86648e87e963",
+      "label": "relevant",
+      "baseline_match": true,
+      "final_match": true
+    },
+    {
+      "title": "Software Engineer, Internship - Sovereign AI Systems",
+      "url": "https://jobs.lever.co/palantir/cd64bcd4-50bb-4aeb-a135-4e0487ffd312",
+      "label": "relevant",
+      "baseline_match": true,
+      "final_match": true
+    },
+    {
+      "title": "Forward Deployed Software Engineer, Internship",
+      "url": "https://jobs.lever.co/palantir/1b6f1d82-d459-4dea-8bc2-8d2ffe6f881a",
+      "label": "relevant",
+      "baseline_match": true,
+      "final_match": true
+    },
+    {
+      "title": "Software Engineer, Internship - Production Infrastructure",
+      "url": "https://jobs.lever.co/palantir/37964982-9b4c-471e-a1d8-fb8f45d7f116",
+      "label": "relevant",
+      "baseline_match": true,
+      "final_match": true
+    },
+    {
+      "title": "Product Designer, Internship - US Government",
+      "url": "https://jobs.lever.co/palantir/8f7bbffa-92aa-4d25-9586-943b3322a27d",
+      "label": "irrelevant",
+      "baseline_match": true,
+      "final_match": false
+    },
+    {
+      "title": "Stage of Afstuderen: Optimalisatie van Machine-inspecties",
+      "url": "https://www.arbeitnow.nl/jobs/companies/voortman-steel-machinery/stage-of-afstuderen-optimalisatie-van-machine-inspecties-rijssen-118919",
+      "label": "ambiguous",
+      "baseline_match": true,
+      "final_match": false
+    },
+    {
+      "title": "Year at Palantir - Forward Deployed Software Engineer, Internship - Commercial",
+      "url": "https://jobs.lever.co/palantir/75cc1c09-8ebd-44c8-b3bc-d122cd1fecb3",
+      "label": "relevant",
+      "baseline_match": true,
+      "final_match": true
+    },
+    {
+      "title": "Software Engineer, Internship",
+      "url": "https://jobs.lever.co/palantir/3531977a-9b2f-40a0-a486-4eeb38e75fc1",
+      "label": "relevant",
+      "baseline_match": true,
+      "final_match": true
+    },
+    {
+      "title": "Forward Deployed Software Engineer, Internship - France",
+      "url": "https://jobs.lever.co/palantir/ac0dc094-2480-43c2-8495-26ade227ff4f",
+      "label": "relevant",
+      "baseline_match": true,
+      "final_match": true
+    },
+    {
+      "title": "Deployment Strategist, Internship",
+      "url": "https://jobs.lever.co/palantir/774cf5c9-bf6a-4d77-bf60-d50ef1beb1a0",
+      "label": "irrelevant",
+      "baseline_match": true,
+      "final_match": false
+    },
+    {
+      "title": "Year at Palantir - Forward Deployed Software Engineer, Internship - USG",
+      "url": "https://jobs.lever.co/palantir/5c4c65c5-77da-4d36-856c-4ade87631019",
+      "label": "relevant",
+      "baseline_match": true,
+      "final_match": true
+    },
+    {
+      "title": "Software Engineer, Intern (Summer)",
+      "url": "https://stripe.com/jobs/search?gh_jid=8128745",
+      "label": "relevant",
+      "baseline_match": true,
+      "final_match": true
+    },
+    {
+      "title": "PhD Machine Learning Engineer, Intern",
+      "url": "https://stripe.com/jobs/search?gh_jid=8328664",
+      "label": "ambiguous",
+      "baseline_match": true,
+      "final_match": false
+    },
+    {
+      "title": "Year at Palantir - Forward Deployed Software Engineer, Internship - USG",
+      "url": "https://jobs.lever.co/palantir/5c7bb70c-83ea-43e7-8055-0c8f319f4333",
+      "label": "relevant",
+      "baseline_match": true,
+      "final_match": true
+    },
+    {
+      "title": "Trade Marketing & Data Intern (F/H)",
+      "url": "https://www.arbeitnow.fr/jobs/companies/withings/trade-marketing-data-intern-f-h-issy-les-moulineaux-170200",
+      "label": "irrelevant",
+      "baseline_match": true,
+      "final_match": false
+    },
+    {
+      "title": "Software Engineer, Intern",
+      "url": "https://stripe.com/jobs/search?gh_jid=8130867",
+      "label": "relevant",
+      "baseline_match": true,
+      "final_match": true
+    },
+    {
+      "title": "Software Engineer, Internship",
+      "url": "https://jobs.lever.co/palantir/e27af7ab-41fc-40c9-b31d-02c6cb1c505c",
+      "label": "relevant",
+      "baseline_match": true,
+      "final_match": true
+    },
+    {
+      "title": "Software Engineer, Internship - Defense Tech",
+      "url": "https://jobs.lever.co/palantir/8bcf4f33-0a79-4248-bbfd-49ac4be9dd8e",
+      "label": "relevant",
+      "baseline_match": true,
+      "final_match": true
+    },
+    {
+      "title": "Growth Management Intern (w/m/d)",
+      "url": "https://www.arbeitnow.com/jobs/companies/liqid-lig/growth-management-intern-berlin-363237",
+      "label": "irrelevant",
+      "baseline_match": true,
+      "final_match": false
+    },
+    {
+      "title": "Stage: Maintenance industrielle (F/H)",
+      "url": "https://www.arbeitnow.fr/jobs/companies/hemeria/stage-maintenance-industrielle-f-h-toulouse-492681",
+      "label": "irrelevant",
+      "baseline_match": false,
+      "final_match": false
+    },
+    {
+      "title": "Software Engineer, Internship - Infrastructure",
+      "url": "https://jobs.lever.co/palantir/fd3603a9-7016-45c6-9c8d-04c9279ab85e",
+      "label": "relevant",
+      "baseline_match": true,
+      "final_match": true
+    },
+    {
+      "title": "Finance & Strategy Intern",
+      "url": "https://stripe.com/jobs/search?gh_jid=8496305",
+      "label": "irrelevant",
+      "baseline_match": true,
+      "final_match": false
+    },
+    {
+      "title": "Product Designer, Internship - US Government",
+      "url": "https://jobs.lever.co/palantir/9db71277-3a9a-481b-a2a3-25c3125b0e8a",
+      "label": "irrelevant",
+      "baseline_match": true,
+      "final_match": false
+    },
+    {
+      "title": "Software Engineer, Internship - Sovereign AI Systems",
+      "url": "https://jobs.lever.co/palantir/40840cef-bbd7-4557-bb21-cbdcf4be616e",
+      "label": "relevant",
+      "baseline_match": true,
+      "final_match": true
+    },
+    {
+      "title": "Stage of Afstuderen: Toepassing van Augmented Reality",
+      "url": "https://www.arbeitnow.nl/jobs/companies/voortman-steel-machinery/stage-of-afstuderen-toepassing-van-augmented-reality-rijssen-423556",
+      "label": "ambiguous",
+      "baseline_match": true,
+      "final_match": false
+    },
+    {
+      "title": "Software Engineer, Internship",
+      "url": "https://jobs.lever.co/palantir/bdcfb29f-4f27-42de-933f-7f83a359b9f0",
+      "label": "relevant",
+      "baseline_match": true,
+      "final_match": true
+    },
+    {
+      "title": "Information Security Engineer, Internship",
+      "url": "https://jobs.lever.co/palantir/ef725594-42dd-4f0d-ba8e-df8179dbc6cb",
+      "label": "ambiguous",
+      "baseline_match": true,
+      "final_match": false
+    },
+    {
+      "title": "PhD Data Scientist, Intern",
+      "url": "https://stripe.com/jobs/search?gh_jid=8194283",
+      "label": "irrelevant",
+      "baseline_match": true,
+      "final_match": false
+    },
+    {
+      "title": "Trainee - Planungsingenieur:in Fernwärme",
+      "url": "https://www.arbeitnow.com/jobs/companies/ingenieurburo-fokus-versorgung-gmbh/trainee-planungsingenieurin-fernwarme-neustadt-am-rubenberge-232518",
+      "label": "irrelevant",
+      "baseline_match": true,
+      "final_match": false
+    },
+    {
+      "title": "Forward Deployed Software Engineer, Internship - Warp Speed",
+      "url": "https://jobs.lever.co/palantir/b3d81928-6c26-432f-8a0a-36602c2eefcb",
+      "label": "relevant",
+      "baseline_match": true,
+      "final_match": true
+    },
+    {
+      "title": "Software Engineer, Internship - Production Infrastructure",
+      "url": "https://jobs.lever.co/palantir/3ab9e715-1ea9-4c6c-ad50-7340eac14e86",
+      "label": "relevant",
+      "baseline_match": true,
+      "final_match": true
+    },
+    {
+      "title": "Software Engineer, Internship - Privacy & Civil Liberties Engineering",
+      "url": "https://jobs.lever.co/palantir/09846827-b931-4a9f-bd64-c3bb8860187b",
+      "label": "relevant",
+      "baseline_match": true,
+      "final_match": true
+    },
+    {
+      "title": "Financial Data Analyst Intern, Technical Operations",
+      "url": "https://stripe.com/jobs/search?gh_jid=8186442",
+      "label": "irrelevant",
+      "baseline_match": true,
+      "final_match": false
+    },
+    {
+      "title": "Forward Deployed Software Engineer, Internship - US Government",
+      "url": "https://jobs.lever.co/palantir/e0010393-c300-446f-bf67-fa2ef067f16f",
+      "label": "relevant",
+      "baseline_match": true,
+      "final_match": true
+    },
+    {
+      "title": "Software Engineer, Internship",
+      "url": "https://jobs.lever.co/palantir/7d69cf8a-06fd-4f05-bd84-27149db29c4d",
+      "label": "relevant",
+      "baseline_match": true,
+      "final_match": true
+    },
+    {
+      "title": "Software Engineer, Intern",
+      "url": "https://stripe.com/jobs/search?gh_jid=8130883",
+      "label": "relevant",
+      "baseline_match": true,
+      "final_match": true
+    },
+    {
+      "title": "Forward Deployed Software Engineer, Internship - US Government",
+      "url": "https://jobs.lever.co/palantir/315f695d-04d1-4a9a-848e-cb2bec7a997e",
+      "label": "relevant",
+      "baseline_match": true,
+      "final_match": true
+    },
+    {
+      "title": "Software Engineer, Intern (Summer or Winter)",
+      "url": "https://stripe.com/jobs/search?gh_jid=8097801",
+      "label": "relevant",
+      "baseline_match": true,
+      "final_match": true
+    },
+    {
+      "title": "Software Engineer, Internship - Query Engines",
+      "url": "https://jobs.lever.co/palantir/da774f81-c98c-4dcf-9b9c-949fd7d90a13",
+      "label": "relevant",
+      "baseline_match": true,
+      "final_match": true
+    },
+    {
+      "title": "Software Engineer, Internship",
+      "url": "https://jobs.lever.co/palantir/373eb939-6f57-4836-8479-be79a5e07249",
+      "label": "relevant",
+      "baseline_match": true,
+      "final_match": true
+    },
+    {
+      "title": "Product Design Intern",
+      "url": "https://stripe.com/jobs/search?gh_jid=8332683",
+      "label": "irrelevant",
+      "baseline_match": true,
+      "final_match": false
+    },
+    {
+      "title": "Software Engineer, Internship - Infrastructure",
+      "url": "https://jobs.lever.co/palantir/b229baac-494b-4a0d-9a13-2e38806e06f3",
+      "label": "relevant",
+      "baseline_match": true,
+      "final_match": true
+    },
+    {
+      "title": "Software Engineer Intern",
+      "url": "https://weworkremotely.com/remote-jobs/ritual-software-engineer-intern?utm_source=rss&utm_medium=feed&utm_campaign=remote-full-stack-programming-jobs",
+      "label": "relevant",
+      "baseline_match": true,
+      "final_match": true
+    },
+    {
+      "title": "Master's Machine Learning Engineer, Intern",
+      "url": "https://stripe.com/jobs/search?gh_jid=8333122",
+      "label": "ambiguous",
+      "baseline_match": true,
+      "final_match": false
+    },
+    {
+      "title": "Intern (m/f/d) Solution Management - AI & Emerging Technologies",
+      "url": "https://www.arbeitnow.com/jobs/companies/primion-technology-gmbh/intern-solution-management-ai-emerging-technologies-berlin-268111",
+      "label": "irrelevant",
+      "baseline_match": true,
+      "final_match": false
+    },
+    {
+      "title": "Software Engineer, Internship - Defense Tech",
+      "url": "https://jobs.lever.co/palantir/f17e98d0-046a-4e6e-9d65-ed0b12dd0ff7",
+      "label": "relevant",
+      "baseline_match": true,
+      "final_match": true
+    },
+    {
+      "title": "Forward Deployed Software Engineer, Internship - UK Government",
+      "url": "https://jobs.lever.co/palantir/26e23f5d-083b-45aa-b223-1a6e43d960bf",
+      "label": "relevant",
+      "baseline_match": true,
+      "final_match": true
+    },
+    {
+      "title": "Product Design Intern",
+      "url": "https://stripe.com/jobs/search?gh_jid=8332681",
+      "label": "irrelevant",
+      "baseline_match": true,
+      "final_match": false
+    },
+    {
+      "title": "Diploma Engineer Trainee - Electronics & Instrumentation Jobs Opening in Hadwise Technologies at Sanpada, Navi Mumbai",
+      "url": "https://www.freshersworld.com/jobs/diploma-engineer-trainee-electronics-instrumentation-jobs-opening-in-hadwise-technologies-at-sanpada-navi-mumbai-2953962",
+      "label": "irrelevant",
+      "baseline_match": false,
+      "final_match": false
+    },
+    {
+      "title": "Year at Palantir - Software Engineer, Internship",
+      "url": "https://jobs.lever.co/palantir/655f9937-a4ce-4e7d-80e2-a6659af07329",
+      "label": "relevant",
+      "baseline_match": true,
+      "final_match": true
+    },
+    {
+      "title": "Product Designer, Internship - US Government",
+      "url": "https://jobs.lever.co/palantir/fa060d94-f85d-4d02-be58-b81787fe57e5",
+      "label": "irrelevant",
+      "baseline_match": true,
+      "final_match": false
+    },
+    {
+      "title": "Finance Operator Intern",
+      "url": "https://jobs.lever.co/palantir/bd7766c4-6aea-4b37-8d47-a8864bb9bd69",
+      "label": "irrelevant",
+      "baseline_match": true,
+      "final_match": false
+    },
+    {
+      "title": "Product Designer, Internship",
+      "url": "https://jobs.lever.co/palantir/1a935143-e857-480c-bc5a-ad625d754eb6",
+      "label": "irrelevant",
+      "baseline_match": true,
+      "final_match": false
+    },
+    {
+      "title": "Deployment Strategist, Internship - US Government",
+      "url": "https://jobs.lever.co/palantir/a49d4181-a289-435a-b581-7f5af0497c8e",
+      "label": "irrelevant",
+      "baseline_match": true,
+      "final_match": false
+    },
+    {
+      "title": "Forward Deployed Software Engineer, Internship - US Government",
+      "url": "https://jobs.lever.co/palantir/e6ff8bf2-135e-474d-ad37-24f490ae1dd2",
+      "label": "relevant",
+      "baseline_match": true,
+      "final_match": true
+    },
+    {
+      "title": "Year at Palantir - Forward Deployed Software Engineer, Internship - Commercial",
+      "url": "https://jobs.lever.co/palantir/e6789b17-62fb-4226-a079-f8c17ff19e2d",
+      "label": "relevant",
+      "baseline_match": true,
+      "final_match": true
+    },
+    {
+      "title": "Master's Machine Learning Engineer, Intern",
+      "url": "https://stripe.com/jobs/search?gh_jid=8333074",
+      "label": "ambiguous",
+      "baseline_match": true,
+      "final_match": false
+    },
+    {
+      "title": "Software Engineer, Internship",
+      "url": "https://jobs.lever.co/palantir/76a60923-bb49-40f5-b061-7c7eb1299602",
+      "label": "relevant",
+      "baseline_match": true,
+      "final_match": true
+    },
+    {
+      "title": "High School Internship, Software Engineering (Summer 2027)",
+      "url": "https://stripe.com/jobs/search?gh_jid=8241260",
+      "label": "relevant",
+      "baseline_match": true,
+      "final_match": true
+    },
+    {
+      "title": "Forward Deployed Software Engineer, Internship - Commercial",
+      "url": "https://jobs.lever.co/palantir/2ad0ab10-34c3-410d-883b-8052864a95cd",
+      "label": "relevant",
+      "baseline_match": true,
+      "final_match": true
+    },
+    {
+      "title": "Software Engineer, Internship - Production Infrastructure",
+      "url": "https://jobs.lever.co/palantir/373367a9-3160-49d8-b7af-2efec062fad1",
+      "label": "relevant",
+      "baseline_match": true,
+      "final_match": true
+    },
+    {
+      "title": "Software Engineer, Internship - Connectivity Platform and Product",
+      "url": "https://jobs.lever.co/palantir/eb496d6a-a960-43d3-a09b-e3843052f54e",
+      "label": "relevant",
+      "baseline_match": true,
+      "final_match": true
+    },
+    {
+      "title": "Software Engineer, Internship - Data Connectors",
+      "url": "https://jobs.lever.co/palantir/45e4617d-d658-4b30-8dc9-378ca84a027a",
+      "label": "relevant",
+      "baseline_match": true,
+      "final_match": true
+    },
+    {
+      "title": "PhD Data Scientist, Intern",
+      "url": "https://stripe.com/jobs/search?gh_jid=8194285",
+      "label": "irrelevant",
+      "baseline_match": true,
+      "final_match": false
+    },
+    {
+      "title": "Summer Intern - Quality (Health Policy / Economics) - Remote",
+      "url": "https://weworkremotely.com/remote-jobs/american-society-of-anesthesiologists-summer-intern-quality-health-policy-economics-remote?utm_source=rss&utm_medium=feed&utm_campaign=remote-full-stack-programming-jobs",
+      "label": "irrelevant",
+      "baseline_match": true,
+      "final_match": false
+    },
+    {
+      "title": "PhD Machine Learning Engineer, Intern",
+      "url": "https://stripe.com/jobs/search?gh_jid=8328662",
+      "label": "ambiguous",
+      "baseline_match": true,
+      "final_match": false
+    }
+  ]
+}

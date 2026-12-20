@@ -24,6 +24,7 @@ from career_scout.models import (
     SourceStatus,
     now_utc,
 )
+from career_scout.net_security import SSRFSafeHTTPTransport
 
 logger = logging.getLogger(__name__)
 
@@ -183,11 +184,18 @@ def create_http_client(
     if config.default_headers:
         headers.update(config.default_headers)
 
+    effective_limits = limits or httpx.Limits(
+        max_connections=10, max_keepalive_connections=5
+    )
+    transport = SSRFSafeHTTPTransport(
+        max_connections=effective_limits.max_connections or 10,
+        max_keepalive_connections=effective_limits.max_keepalive_connections or 5,
+    )
     return httpx.AsyncClient(
+        transport=transport,
         timeout=timeout,
         follow_redirects=config.follow_redirects,
         headers=headers,
-        limits=limits or httpx.Limits(max_connections=10, max_keepalive_connections=5),
         trust_env=trust_env,
     )
 

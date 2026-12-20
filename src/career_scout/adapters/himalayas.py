@@ -40,6 +40,7 @@ from career_scout.models import JobPosting, SourceHealth, parse_posted_at
 
 SOURCE_ID = "himalayas"
 API_URL = "https://himalayas.app/jobs/api"
+SEARCH_API_URL = "https://himalayas.app/jobs/api/search"
 
 MAX_PER_PAGE = 20
 """The server ignores any larger ``limit`` (measured: limit=50 → 20 items)."""
@@ -186,13 +187,28 @@ class HimalayasAdapter(JsonAdapterBase):
         query: str,
         filters: dict[str, Any] | None = None,
     ) -> list[JobPosting]:
-        """Fetch up to ``max_pages`` cursor pages, then match ``query`` client-side.
+        """Fetch bounded pages from Himalayas search API when ``query`` is given, else firehose."""
+        cleaned_query = query.strip()
+        if cleaned_query:
+            raw_items: list[dict[str, Any]] = []
+            for page in range(1, self._max_pages + 1):
+                params: dict[str, Any] = {"q": cleaned_query, "page": page}
+                if (
+                    filters
+                    and isinstance(filters.get("country"), str)
+                    and filters["country"].strip()
+                ):
+                    params["country"] = filters["country"].strip()
+                resp = await self._retry.execute_with_response(
+                    lambda p=params: self._client.get(SEARCH_API_URL, params=p)
+                )
+                resp.raise_for_status()
+                batch = self._extract_items(resp)
+                raw_items.extend(batch)
+                if len(batch) < MAX_PER_PAGE:
+                    break
+            return self._normalise_items(raw_items)
 
-        Failures raise (or are reported by :meth:`health`); ``[]`` only ever means
-        the fetched window held no match for ``query``. ``filters`` is accepted for
-        protocol compatibility — no server-side filter parameter is measured, so
-        none is sent.
-        """
         raw_items = await fetch_paginated(
             self._client,
             API_URL,
@@ -202,8 +218,7 @@ class HimalayasAdapter(JsonAdapterBase):
             extract_items=self._extract_items,
             retry_policy=self._retry,
         )
-        jobs = self._normalise_items(raw_items)
-        return [job for job in jobs if matches_query(job, query)]
+        return self._normalise_items(raw_items)
 
     async def health(self) -> SourceHealth:
         """HEAD the feed endpoint; base maps failures to explicit status + reason."""
