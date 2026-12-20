@@ -1,4 +1,4 @@
-"""Configurable public ATS board adapter (Greenhouse, Lever, Ashby)."""
+"""Configurable public ATS board adapter (Greenhouse, Lever, Ashby, Workable, SmartRecruiters, Recruitee, Personio, Rippling, Breezy)."""
 
 from __future__ import annotations
 
@@ -40,6 +40,8 @@ ATSProvider = Literal[
     "smartrecruiters",
     "recruitee",
     "personio",
+    "rippling",
+    "breezy",
 ]
 ATS_MAX_RESPONSE_BYTES = 16 * 1024 * 1024
 _SUPPORTED_PROVIDERS = (
@@ -50,6 +52,8 @@ _SUPPORTED_PROVIDERS = (
     "smartrecruiters",
     "recruitee",
     "personio",
+    "rippling",
+    "breezy",
 )
 _SMARTRECRUITERS_PAGE_LIMIT = 100
 _SMARTRECRUITERS_MAX_PAGES = 3
@@ -96,6 +100,10 @@ def build_board_url(provider: ATSProvider, token: str, *, offset: int = 0) -> st
         return f"https://{safe_token}.recruitee.com/api/offers"
     if provider == "personio":
         return f"https://{safe_token}.jobs.personio.com/xml"
+    if provider == "rippling":
+        return f"https://api.rippling.com/platform/api/ats/v1/board/{safe_token}/jobs"
+    if provider == "breezy":
+        return f"https://{safe_token}.breezy.hr/json"
     raise ValueError(f"Unsupported ATS provider: {provider!r}")
 
 
@@ -581,6 +589,118 @@ def parse_personio_jobs(
     return jobs
 
 
+def parse_rippling_jobs(payload: Any, board: ATSBoardConfig) -> list[JobPosting]:
+    """Parse Rippling public ATS board JSON list into JobPosting objects."""
+    if not isinstance(payload, list):
+        raise PortalFetchError("error", f"Invalid Rippling payload for {board.token}")
+    company = board.company or board.token.replace("-", " ").title()
+    jobs: list[JobPosting] = []
+    for item in payload:
+        if not isinstance(item, Mapping):
+            continue
+        title = str(item.get("name") or item.get("title") or "").strip()
+        url = str(item.get("url") or "").strip()
+        if not title or not url:
+            continue
+        loc_obj = item.get("workLocation")
+        locations: list[str] = []
+        is_remote: bool | None = None
+        if isinstance(loc_obj, Mapping):
+            loc_label = str(loc_obj.get("label") or loc_obj.get("name") or "").strip()
+            if loc_label:
+                locations.append(loc_label)
+                if "remote" in loc_label.lower():
+                    is_remote = True
+        dept_obj = item.get("department")
+        tags: list[str] = []
+        if isinstance(dept_obj, Mapping):
+            dept = str(dept_obj.get("label") or dept_obj.get("name") or "").strip()
+            if dept:
+                tags.append(dept)
+        try:
+            jobs.append(
+                JobPosting(
+                    source=f"rippling:{board.token}",
+                    source_id=str(item.get("uuid") or item.get("id") or "") or None,
+                    title=title,
+                    company=company,
+                    url=url,
+                    locations=locations,
+                    is_remote=is_remote,
+                    tags=tags,
+                    posted_at=None,
+                    posted_at_basis="unknown",
+                )
+            )
+        except ValidationError:
+            continue
+    return jobs
+
+
+def parse_breezy_jobs(payload: Any, board: ATSBoardConfig) -> list[JobPosting]:
+    """Parse Breezy HR public `/json` board list into JobPosting objects."""
+    if not isinstance(payload, list):
+        raise PortalFetchError("error", f"Invalid Breezy payload for {board.token}")
+    jobs: list[JobPosting] = []
+    for item in payload:
+        if not isinstance(item, Mapping):
+            continue
+        title = str(item.get("name") or "").strip()
+        url = str(item.get("url") or "").strip()
+        if not title or not url:
+            continue
+        comp_obj = item.get("company")
+        company = (
+            board.company
+            or (
+                str(comp_obj.get("name") or "").strip()
+                if isinstance(comp_obj, Mapping)
+                else None
+            )
+            or board.token.replace("-", " ").title()
+        )
+        loc_obj = item.get("location")
+        locations: list[str] = []
+        is_remote: bool | None = None
+        if isinstance(loc_obj, Mapping):
+            loc_name = str(loc_obj.get("name") or "").strip()
+            if loc_name:
+                locations.append(loc_name)
+            if isinstance(loc_obj.get("is_remote"), bool):
+                is_remote = loc_obj["is_remote"]
+        type_obj = item.get("type")
+        emp_type = (
+            str(type_obj.get("name") or "").strip()
+            if isinstance(type_obj, Mapping)
+            else ""
+        )
+        dept = str(item.get("department") or "").strip()
+        posted_at = parse_posted_at(item.get("published_date"))
+        salary_raw = str(item.get("salary") or "").strip() or None
+        try:
+            jobs.append(
+                JobPosting(
+                    source=f"breezy:{board.token}",
+                    source_id=str(item.get("id") or item.get("friendly_id") or "")
+                    or None,
+                    title=title,
+                    company=company,
+                    url=url,
+                    locations=locations,
+                    is_remote=is_remote,
+                    employment_types=[emp_type] if emp_type else [],
+                    tags=[dept] if dept else [],
+                    salary_text=salary_raw,
+                    posted_at=posted_at,
+                    posted_at_basis="source_reported" if posted_at else "unknown",
+                    raw_posted_text=str(item.get("published_date") or "") or None,
+                )
+            )
+        except ValidationError:
+            continue
+    return jobs
+
+
 class ATSBoardsAdapter(PortalAdapter):
     """Fetch jobs from user-configured public Greenhouse, Lever, and Ashby boards."""
 
@@ -683,6 +803,10 @@ class ATSBoardsAdapter(PortalAdapter):
             return parse_workable_jobs(payload, board)
         if board.provider == "recruitee":
             return parse_recruitee_jobs(payload, board)
+        if board.provider == "rippling":
+            return parse_rippling_jobs(payload, board)
+        if board.provider == "breezy":
+            return parse_breezy_jobs(payload, board)
         return parse_ashby_jobs(payload, board)
 
     async def fetch(

@@ -1,0 +1,236 @@
+[
+  {
+    "company_name": "Razorpay",
+    "company_website": "https://razorpay.com/jobs/",
+    "provider": "greenhouse",
+    "board_token": "razorpaysoftwareprivatelimited",
+    "board_url": "https://boards-api.greenhouse.io/v1/boards/razorpaysoftwareprivatelimited/jobs?content=true",
+    "discovery_provenance": "career_link",
+    "categories": [
+      "india_product",
+      "india_startup"
+    ],
+    "india_jobs_count": 21,
+    "intern_jobs_count": 0,
+    "health_status": "ok",
+    "last_verified_at": "2026-12-20T05:08:37.828999+00:00"
+  },
+  {
+    "company_name": "Supabase",
+    "company_website": "https://supabase.com/careers",
+    "provider": "ashby",
+    "board_token": "supabase",
+    "board_url": "https://api.ashbyhq.com/posting-api/job-board/supabase",
+    "discovery_provenance": "career_link",
+    "categories": [
+      "remote_india"
+    ],
+    "india_jobs_count": 82,
+    "intern_jobs_count": 0,
+    "health_status": "ok",
+    "last_verified_at": "2026-12-20T05:09:01.782081+00:00"
+  },
+  {
+    "company_name": "Grafana Labs",
+    "company_website": "https://grafana.com/about/careers/",
+    "provider": "greenhouse",
+    "board_token": "grafanalabs",
+    "board_url": "https://boards-api.greenhouse.io/v1/boards/grafanalabs/jobs?content=true",
+    "discovery_provenance": "career_link",
+    "categories": [
+      "remote_india"
+    ],
+    "india_jobs_count": 104,
+    "intern_jobs_count": 0,
+    "health_status": "ok",
+    "last_verified_at": "2026-12-20T05:09:03.688745+00:00"
+  },
+  {
+    "company_name": "Figma",
+    "company_website": "https://www.figma.com/careers/",
+    "provider": "greenhouse",
+    "board_token": "figma",
+    "board_url": "https://boards-api.greenhouse.io/v1/boards/figma/jobs?content=true",
+    "discovery_provenance": "career_link",
+    "categories": [
+      "global_remote",
+      "internship_friendly"
+    ],
+    "india_jobs_count": 2,
+    "intern_jobs_count": 8,
+    "health_status": "ok",
+    "last_verified_at": "2026-12-20T05:09:09.344537+00:00"
+  },
+  {
+    "company_name": "Sourcegraph",
+    "company_website": "https://sourcegraph.com/jobs",
+    "provider": "greenhouse",
+    "board_token": "sourcegraph91",
+    "board_url": "https://boards-api.greenhouse.io/v1/boards/sourcegraph91/jobs?content=true",
+    "discovery_provenance": "career_link",
+    "categories": [
+      "remote_india"
+    ],
+    "india_jobs_count": 7,
+    "intern_jobs_count": 0,
+    "health_status": "ok",
+    "last_verified_at": "2026-12-20T05:09:12.454151+00:00"
+  },
+  {
+    "company_name": "Zapier",
+    "company_website": "https://zapier.com/jobs",
+    "provider": "ashby",
+    "board_token": "zapier",
+    "board_url": "https://api.ashbyhq.com/posting-api/job-board/zapier",
+    "discovery_provenance": "career_link",
+    "categories": [
+      "remote_india"
+    ],
+    "india_jobs_count": 1,
+    "intern_jobs_count": 0,
+    "health_status": "ok",
+    "last_verified_at": "2026-12-20T05:09:13.444346+00:00"
+  },
+  {
+    "company_name": "Cloudflare",
+    "company_website": "https://www.cloudflare.com/careers/",
+    "provider": "greenhouse",
+    "board_token": "cloudflare",
+    "board_url": "https://boards-api.greenhouse.io/v1/boards/cloudflare/jobs?content=true",
+    "discovery_provenance": "career_link",
+    "categories": [
+      "internship_friendly",
+      "mnc_india"
+    ],
+    "india_jobs_count": 2,
+    "intern_jobs_count": 10,
+    "health_status": "ok",
+    "last_verified_at": "2026-12-20T05:38:34.109541+00:00"
+  },
+  {
+    "company_name": "Scale AI",
+    "company_website": "https://scale.com/careers",
+    "provider": "greenhouse",
+    "board_token": "scaleai",
+    "board_url": "https://boards-api.greenhouse.io/v1/boards/scaleai/jobs?content=true",
+    "discovery_provenance": "sitemap",
+    "categories": [
+      "global_remote",
+      "internship_friendly"
+    ],
+    "india_jobs_count": 1,
+    "intern_jobs_count": 3,
+    "health_status": "ok",
+    "last_verified_at": "2026-12-20T05:38:47.072961+00:00"
+  },
+  {
+    "company_name": "1Password",
+    "company_website": "https://1password.com/jobs/",
+    "provider": "ashby",
+    "board_token": "1password",
+    "board_url": "https://api.ashbyhq.com/posting-api/job-board/1password",
+    "discovery_provenance": "career_link",
+    "categories": [
+      "remote_india"
+    ],
+    "india_jobs_count": 38,
+    "intern_jobs_count": 0,
+    "health_status": "ok",
+    "last_verified_at": "2026-12-20T05:38:57.180002+00:00"
+  },
+  {
+    "company_name": "Hugging Face",
+    "company_website": "https://huggingface.co/jobs",
+    "provider": "workable",
+    "board_token": "huggingface",
+    "board_url": "https://apply.workable.com/api/v1/widget/accounts/huggingface",
+    "discovery_provenance": "redirect",
+    "categories": [
+      "global_remote",
+      "internship_friendly"
+    ],
+    "india_jobs_count": 0,
+    "intern_jobs_count": 0,
+    "health_status": "ok",
+    "last_verified_at": "2026-12-20T05:38:58.044262+00:00"
+  },
+  {
+    "company_name": "Clerk",
+    "company_website": "https://clerk.com/careers",
+    "provider": "ashby",
+    "board_token": "Clerk",
+    "board_url": "https://api.ashbyhq.com/posting-api/job-board/Clerk",
+    "discovery_provenance": "career_link",
+    "categories": [
+      "remote_india"
+    ],
+    "india_jobs_count": 1,
+    "intern_jobs_count": 0,
+    "health_status": "ok",
+    "last_verified_at": "2026-12-20T05:38:59.851891+00:00"
+  },
+  {
+    "company_name": "Cohere",
+    "company_website": "https://cohere.com/careers",
+    "provider": "ashby",
+    "board_token": "cohere",
+    "board_url": "https://api.ashbyhq.com/posting-api/job-board/cohere",
+    "discovery_provenance": "career_link",
+    "categories": [
+      "global_remote",
+      "internship_friendly"
+    ],
+    "india_jobs_count": 0,
+    "intern_jobs_count": 1,
+    "health_status": "ok",
+    "last_verified_at": "2026-12-20T05:39:00.363289+00:00"
+  },
+  {
+    "company_name": "Mistral AI",
+    "company_website": "https://mistral.ai/careers/",
+    "provider": "ashby",
+    "board_token": "mistral.ai",
+    "board_url": "https://api.ashbyhq.com/posting-api/job-board/mistral.ai",
+    "discovery_provenance": "career_link",
+    "categories": [
+      "global_remote",
+      "internship_friendly"
+    ],
+    "india_jobs_count": 2,
+    "intern_jobs_count": 8,
+    "health_status": "ok",
+    "last_verified_at": "2026-12-20T05:39:04.117068+00:00"
+  },
+  {
+    "company_name": "Yugabyte",
+    "company_website": "https://www.yugabyte.com/careers/",
+    "provider": "greenhouse",
+    "board_token": "yugabyte",
+    "board_url": "https://boards-api.greenhouse.io/v1/boards/yugabyte/jobs?content=true",
+    "discovery_provenance": "career_link",
+    "categories": [
+      "mnc_india",
+      "remote_india"
+    ],
+    "india_jobs_count": 13,
+    "intern_jobs_count": 0,
+    "health_status": "ok",
+    "last_verified_at": "2026-12-20T05:39:15.489249+00:00"
+  },
+  {
+    "company_name": "LaunchDarkly",
+    "company_website": "https://launchdarkly.com/careers/",
+    "provider": "greenhouse",
+    "board_token": "launchdarkly",
+    "board_url": "https://boards-api.greenhouse.io/v1/boards/launchdarkly/jobs?content=true",
+    "discovery_provenance": "career_link",
+    "categories": [
+      "global_remote",
+      "internship_friendly"
+    ],
+    "india_jobs_count": 23,
+    "intern_jobs_count": 1,
+    "health_status": "ok",
+    "last_verified_at": "2026-12-20T05:39:17.548002+00:00"
+  }
+]

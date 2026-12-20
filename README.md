@@ -5,10 +5,10 @@ A production-quality MCP server that performs the entire job-hunting pipeline en
 ## Features
 
 - **Resume Parsing**: Extracts structured profile from PDF, DOCX, MD, TXT via markitdown CLI (pipx-isolated, never imports the library)
-- **Multi-Portal Search**: 8 core HTTP/RSS portals (Remotive, Arbeitnow, Jobicy, RemoteOK, Himalayas `/search`, Freshersworld, Hirist, WeWorkRemotely) + configurable ATS boards (`ats_boards`: Greenhouse, Lever, Ashby, Workable, SmartRecruiters, Recruitee, Personio) + optional Adzuna + Exa web search + default-off optional/browser sources (`instahyre` 404 live, `naukri`, `foundit`, `bayt`, `linkedin`, `browser`)
+- **Multi-Portal Search**: 9 core HTTP/RSS portals (Remotive, Arbeitnow, Jobicy, RemoteOK, Himalayas `/search`, Freshersworld, Hasjob, Hirist, WeWorkRemotely) + skill-routed Python.org RSS + configurable ATS boards (`ats_boards`: Greenhouse, Lever, Ashby, Workable, SmartRecruiters, Recruitee, Personio, Rippling, Breezy) + deterministic source routing (`source_router.py`) + incremental TTL/304 caching (`incremental.py`) + optional Adzuna + Exa web search + default-off optional/browser sources (`instahyre` 404 live, `naukri`, `foundit`, `bayt`, `linkedin`, `browser`)
 - **Intelligent Eligibility & Ranking**: Explicit geographic/remote-region & seniority eligibility assessment (`eligible`, `incompatible`, `unknown`), unified boundary-aware skill matching (`C`, `R`, `Go`, `C++`, `C#`, `.NET`), experience-band compatibility, recency decay
-- **Structured Verification**: Separates `listing_status` (`confirmed_live`, `confirmed_closed`, `spa_content_unavailable`, etc.) from `application_status` (`accessible`, `login_required`, `blocked`, etc.) with hop-by-hop SSRF/redirect validation and streaming byte caps
-- **SQLite WAL + FTS5 Cache (v4)**: `~/.cache/career-scout/career_scout.db` (`0700`/`0600` permissions) with `first_seen_at`/`last_seen_at`/`closed_at`/`job_changes` lifecycle tracking, `ats_registry`, `application_events` history, and zero-data-loss JSON import
+- **Structured Verification**: Separates `listing_status` (`confirmed_live`, `confirmed_closed`, `spa_content_unavailable`, etc.) from `application_status` (`accessible`, `login_required`, `blocked`, etc.) with connection-time SSRF/redirect IP validation (`net_security.py`) and streaming byte caps
+- **SQLite WAL + FTS5 Cache (v5)**: `~/.cache/career-scout/career_scout.db` (`0700`/`0600` permissions) with `first_seen_at`/`last_seen_at`/`closed_at`/`job_changes` lifecycle tracking, `source_sync_state`, `ats_registry` (with provenance-validated `curated_ats_registry.json` & `scripts/validate_ats_registry.py`), `application_events` history, and transactional JSON import
 - **MCP Tools**: 16 tools exposed via stdio transport with `AppContext` lifespan DI and complete `ToolAnnotations`
 
 ## Installation
@@ -19,11 +19,11 @@ cd career-scout-mcp
 uv sync --frozen
 # Or install with optional browser/Scrapling adapters:
 # uv sync --frozen --extra browser
-# python -m pip install "career_scout_mcp-0.3.0-py3-none-any.whl[browser]"
+# python -m pip install "career_scout_mcp-0.4.0-py3-none-any.whl[browser]"
 ```
 
 The base installation runs without browser libraries. For a local release wheel, run
-`python -m pip install ./career_scout_mcp-0.3.0-py3-none-any.whl` and start
+`python -m pip install ./career_scout_mcp-0.4.0-py3-none-any.whl` and start
 `career-scout-mcp`. Browser sources require the browser extra and explicit opt-in
 via `include_optional` on `search_jobs` or `include_optional_sources` on
 `find_jobs_for_resume`. `CAREER_SCOUT_DISABLE_BROWSER=1` disables browser execution.

@@ -6,10 +6,12 @@ from career_scout.adapters.ats_boards import ATSBoardsAdapter
 from career_scout.adapters.browser import BrowserAdapter
 from career_scout.adapters.exa import ExaAdapter
 from career_scout.adapters.freshersworld import FreshersworldAdapter
+from career_scout.adapters.hasjob import HasjobAdapter
 from career_scout.adapters.himalayas import HimalayasAdapter
 from career_scout.adapters.hirist import HiristAdapter
 from career_scout.adapters.instahyre import InstahyreAdapter
 from career_scout.adapters.jobicy import JobicyAdapter
+from career_scout.adapters.python_org_rss import PythonOrgRssAdapter
 from career_scout.adapters.remoteok import RemoteOKAdapter
 from career_scout.adapters.remotive import RemotiveAdapter
 from career_scout.adapters.scrapling import (
@@ -32,12 +34,14 @@ __all__ = [
     "ExaAdapter",
     "FounditScraplingAdapter",
     "FreshersworldAdapter",
+    "HasjobAdapter",
     "HimalayasAdapter",
     "HiristAdapter",
     "InstahyreAdapter",
     "JobicyAdapter",
     "LinkedInViewAdapter",
     "NaukriScraplingAdapter",
+    "PythonOrgRssAdapter",
     "RemoteOKAdapter",
     "RemotiveAdapter",
     "ScraplingAdapter",

@@ -23,7 +23,7 @@ from career_scout.models import (
 
 logger = logging.getLogger(__name__)
 
-SQLITE_SCHEMA_VERSION = 4
+SQLITE_SCHEMA_VERSION = 5
 
 _SCHEMA_SQL = """
 CREATE TABLE IF NOT EXISTS jobs (
@@ -159,12 +159,39 @@ CREATE TABLE IF NOT EXISTS ats_registry (
     last_failure_at TEXT,
     last_error TEXT,
     refresh_interval_hours INTEGER NOT NULL DEFAULT 24,
+    categories_json TEXT NOT NULL DEFAULT '[]',
+    india_jobs_count INTEGER NOT NULL DEFAULT 0,
+    intern_jobs_count INTEGER NOT NULL DEFAULT 0,
+    last_verified_at TEXT,
+    consecutive_failures INTEGER NOT NULL DEFAULT 0,
+    last_fetched_at TEXT,
+    etag TEXT,
+    last_modified TEXT,
+    content_hash TEXT,
+    suspended INTEGER NOT NULL DEFAULT 0,
+    suspended_reason TEXT,
+    backoff_until TEXT,
     created_at TEXT NOT NULL,
     updated_at TEXT NOT NULL,
     UNIQUE(provider, board_token)
 );
 
 CREATE INDEX IF NOT EXISTS idx_ats_registry_enabled ON ats_registry(enabled);
+CREATE INDEX IF NOT EXISTS idx_ats_registry_active ON ats_registry(enabled, suspended);
+
+CREATE TABLE IF NOT EXISTS source_sync_state (
+    source_key TEXT PRIMARY KEY,
+    last_fetched_at TEXT,
+    last_success_at TEXT,
+    last_status TEXT NOT NULL DEFAULT 'unknown',
+    etag TEXT,
+    last_modified TEXT,
+    content_hash TEXT,
+    consecutive_failures INTEGER NOT NULL DEFAULT 0,
+    backoff_until TEXT,
+    postings_count INTEGER NOT NULL DEFAULT 0,
+    updated_at TEXT NOT NULL
+);
 """
 
 
@@ -228,6 +255,8 @@ class SqliteStore:
                         self._migrate_v2_to_v3_locked()
                     if version < 4:
                         self._migrate_v3_to_v4_locked()
+                    if version < 5:
+                        self._migrate_v4_to_v5_locked()
                     self._conn.execute(f"PRAGMA user_version = {SQLITE_SCHEMA_VERSION}")
                     self._conn.execute("COMMIT")
                 except Exception:
@@ -296,6 +325,50 @@ class SqliteStore:
         )
         self._conn.execute(
             "CREATE INDEX IF NOT EXISTS idx_ats_registry_enabled ON ats_registry(enabled)"
+        )
+
+    def _migrate_v4_to_v5_locked(self) -> None:
+        reg_cols = {
+            r["name"]
+            for r in self._conn.execute("PRAGMA table_info(ats_registry)").fetchall()
+        }
+        for col, col_type in (
+            ("categories_json", "TEXT NOT NULL DEFAULT '[]'"),
+            ("india_jobs_count", "INTEGER NOT NULL DEFAULT 0"),
+            ("intern_jobs_count", "INTEGER NOT NULL DEFAULT 0"),
+            ("last_verified_at", "TEXT"),
+            ("consecutive_failures", "INTEGER NOT NULL DEFAULT 0"),
+            ("last_fetched_at", "TEXT"),
+            ("etag", "TEXT"),
+            ("last_modified", "TEXT"),
+            ("content_hash", "TEXT"),
+            ("suspended", "INTEGER NOT NULL DEFAULT 0"),
+            ("suspended_reason", "TEXT"),
+            ("backoff_until", "TEXT"),
+        ):
+            if col not in reg_cols:
+                self._conn.execute(
+                    f"ALTER TABLE ats_registry ADD COLUMN {col} {col_type}"
+                )
+        self._conn.execute(
+            "CREATE INDEX IF NOT EXISTS idx_ats_registry_active ON ats_registry(enabled, suspended)"
+        )
+        self._conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS source_sync_state (
+                source_key TEXT PRIMARY KEY,
+                last_fetched_at TEXT,
+                last_success_at TEXT,
+                last_status TEXT NOT NULL DEFAULT 'unknown',
+                etag TEXT,
+                last_modified TEXT,
+                content_hash TEXT,
+                consecutive_failures INTEGER NOT NULL DEFAULT 0,
+                backoff_until TEXT,
+                postings_count INTEGER NOT NULL DEFAULT 0,
+                updated_at TEXT NOT NULL
+            )
+            """
         )
 
     def _migrate_v2_to_v3_locked(self) -> None:
@@ -727,8 +800,13 @@ class SqliteStore:
         discovery_provenance: str,
         enabled: bool = False,
         health_status: str = "unknown",
+        categories: list[str] | None = None,
+        india_jobs_count: int = 0,
+        intern_jobs_count: int = 0,
+        last_verified_at: str | None = None,
     ) -> dict[str, Any]:
         now_iso = now_utc().isoformat()
+        cats_json = json.dumps(sorted(set(categories or [])))
         with self._lock:
             self._conn.execute("BEGIN")
             try:
@@ -736,12 +814,27 @@ class SqliteStore:
                     """
                     INSERT INTO ats_registry(
                         company_name, company_website, provider, board_token, board_url,
-                        discovery_provenance, enabled, health_status, created_at, updated_at
-                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                        discovery_provenance, enabled, health_status, categories_json,
+                        india_jobs_count, intern_jobs_count, last_verified_at,
+                        created_at, updated_at
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                     ON CONFLICT(provider, board_token) DO UPDATE SET
                         company_name = COALESCE(NULLIF(excluded.company_name, ''), ats_registry.company_name),
                         company_website = COALESCE(excluded.company_website, ats_registry.company_website),
                         board_url = excluded.board_url,
+                        categories_json = CASE
+                            WHEN excluded.categories_json != '[]' THEN excluded.categories_json
+                            ELSE ats_registry.categories_json
+                        END,
+                        india_jobs_count = CASE
+                            WHEN excluded.last_verified_at IS NOT NULL THEN excluded.india_jobs_count
+                            ELSE ats_registry.india_jobs_count
+                        END,
+                        intern_jobs_count = CASE
+                            WHEN excluded.last_verified_at IS NOT NULL THEN excluded.intern_jobs_count
+                            ELSE ats_registry.intern_jobs_count
+                        END,
+                        last_verified_at = COALESCE(excluded.last_verified_at, ats_registry.last_verified_at),
                         updated_at = excluded.updated_at
                     """,
                     (
@@ -753,6 +846,10 @@ class SqliteStore:
                         discovery_provenance,
                         int(enabled),
                         health_status,
+                        cats_json,
+                        int(india_jobs_count),
+                        int(intern_jobs_count),
+                        last_verified_at,
                         now_iso,
                         now_iso,
                     ),
@@ -765,7 +862,18 @@ class SqliteStore:
             except Exception:
                 self._conn.execute("ROLLBACK")
                 raise
-        return dict(row) if row is not None else {}
+        return self._decode_ats_row(row) if row is not None else {}
+
+    @staticmethod
+    def _decode_ats_row(row: sqlite3.Row) -> dict[str, Any]:
+        d = dict(row)
+        d["enabled"] = bool(d.get("enabled", 0))
+        d["suspended"] = bool(d.get("suspended", 0))
+        try:
+            d["categories"] = json.loads(d.get("categories_json") or "[]")
+        except (TypeError, json.JSONDecodeError):
+            d["categories"] = []
+        return d
 
     def set_ats_board_enabled(
         self, provider: str, board_token: str, *, enabled: bool
@@ -778,19 +886,263 @@ class SqliteStore:
             )
         return cur.rowcount > 0
 
-    def list_ats_registry(self, *, enabled_only: bool = False) -> list[dict[str, Any]]:
-        sql = "SELECT * FROM ats_registry"
+    def record_ats_board_result(
+        self,
+        provider: str,
+        board_token: str,
+        *,
+        status: str,
+        india_jobs_count: int | None = None,
+        intern_jobs_count: int | None = None,
+        etag: str | None = None,
+        last_modified: str | None = None,
+        content_hash: str | None = None,
+        error: str | None = None,
+        persistent_invalid: bool = False,
+    ) -> dict[str, Any]:
+        """Update ATS board health, ETag/hash, backoff, or suspension without altering user `enabled`."""
+        now_dt = now_utc()
+        now_iso = now_dt.isoformat()
+        with self._lock:
+            row = self._conn.execute(
+                "SELECT * FROM ats_registry WHERE provider = ? AND board_token = ?",
+                (provider, board_token),
+            ).fetchone()
+            if row is None:
+                return {}
+            prev_failures = int(row["consecutive_failures"] or 0)
+            if status in ("ok", "empty", "not_modified"):
+                new_health = (
+                    row["health_status"] if status == "not_modified" else status
+                )
+                self._conn.execute(
+                    """
+                    UPDATE ats_registry SET
+                        health_status = ?,
+                        last_success_at = ?,
+                        last_verified_at = ?,
+                        last_fetched_at = ?,
+                        consecutive_failures = 0,
+                        suspended = 0,
+                        suspended_reason = NULL,
+                        backoff_until = NULL,
+                        last_error = NULL,
+                        etag = COALESCE(?, etag),
+                        last_modified = COALESCE(?, last_modified),
+                        content_hash = COALESCE(?, content_hash),
+                        india_jobs_count = COALESCE(?, india_jobs_count),
+                        intern_jobs_count = COALESCE(?, intern_jobs_count),
+                        updated_at = ?
+                    WHERE provider = ? AND board_token = ?
+                    """,
+                    (
+                        new_health,
+                        now_iso,
+                        now_iso,
+                        now_iso,
+                        etag,
+                        last_modified,
+                        content_hash,
+                        india_jobs_count,
+                        intern_jobs_count,
+                        now_iso,
+                        provider,
+                        board_token,
+                    ),
+                )
+            else:
+                failures = prev_failures + 1
+                backoff_s = min(3600, 60 * (2 ** min(failures - 1, 6)))
+                backoff_iso = (now_dt + timedelta(seconds=backoff_s)).isoformat()
+                suspend = (
+                    1
+                    if (persistent_invalid and failures >= 3)
+                    else int(row["suspended"] or 0)
+                )
+                suspend_reason = (
+                    (error or f"Persistent invalid board ({status})")[:240]
+                    if suspend
+                    else row["suspended_reason"]
+                )
+                self._conn.execute(
+                    """
+                    UPDATE ats_registry SET
+                        health_status = ?,
+                        last_failure_at = ?,
+                        last_fetched_at = ?,
+                        last_error = ?,
+                        consecutive_failures = ?,
+                        backoff_until = ?,
+                        suspended = ?,
+                        suspended_reason = ?,
+                        updated_at = ?
+                    WHERE provider = ? AND board_token = ?
+                    """,
+                    (
+                        status,
+                        now_iso,
+                        now_iso,
+                        (error or status)[:240],
+                        failures,
+                        backoff_iso,
+                        suspend,
+                        suspend_reason,
+                        now_iso,
+                        provider,
+                        board_token,
+                    ),
+                )
+            updated = self._conn.execute(
+                "SELECT * FROM ats_registry WHERE provider = ? AND board_token = ?",
+                (provider, board_token),
+            ).fetchone()
+        return self._decode_ats_row(updated) if updated is not None else {}
+
+    def list_ats_registry(
+        self, *, enabled_only: bool = False, exclude_suspended: bool = False
+    ) -> list[dict[str, Any]]:
+        clauses: list[str] = []
         if enabled_only:
-            sql += " WHERE enabled = 1"
+            clauses.append("enabled = 1")
+        if exclude_suspended:
+            clauses.append("suspended = 0")
+        sql = "SELECT * FROM ats_registry"
+        if clauses:
+            sql += " WHERE " + " AND ".join(clauses)
         sql += " ORDER BY company_name ASC, provider ASC"
         with self._lock:
             rows = self._conn.execute(sql).fetchall()
-        out = []
-        for r in rows:
-            d = dict(r)
-            d["enabled"] = bool(d["enabled"])
-            out.append(d)
-        return out
+        return [self._decode_ats_row(r) for r in rows]
+
+    def get_source_sync_state(self, source_key: str) -> dict[str, Any] | None:
+        with self._lock:
+            row = self._conn.execute(
+                "SELECT * FROM source_sync_state WHERE source_key = ?",
+                (source_key,),
+            ).fetchone()
+        return dict(row) if row is not None else None
+
+    def upsert_source_sync_state(
+        self,
+        source_key: str,
+        *,
+        status: str,
+        etag: str | None = None,
+        last_modified: str | None = None,
+        content_hash: str | None = None,
+        postings_count: int | None = None,
+        backoff_seconds: int | None = None,
+    ) -> dict[str, Any]:
+        now_dt = now_utc()
+        now_iso = now_dt.isoformat()
+        with self._lock:
+            existing = self._conn.execute(
+                "SELECT * FROM source_sync_state WHERE source_key = ?",
+                (source_key,),
+            ).fetchone()
+            prev_failures = (
+                int(existing["consecutive_failures"] or 0) if existing else 0
+            )
+            if status in ("ok", "empty", "not_modified"):
+                failures = 0
+                backoff_until = None
+                last_success_at = now_iso
+            else:
+                failures = prev_failures + 1
+                delay = (
+                    backoff_seconds
+                    if backoff_seconds is not None
+                    else min(1800, 30 * (2 ** min(failures - 1, 6)))
+                )
+                backoff_until = (now_dt + timedelta(seconds=delay)).isoformat()
+                last_success_at = existing["last_success_at"] if existing else None
+
+            self._conn.execute(
+                """
+                INSERT INTO source_sync_state(
+                    source_key, last_fetched_at, last_success_at, last_status,
+                    etag, last_modified, content_hash, consecutive_failures,
+                    backoff_until, postings_count, updated_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT(source_key) DO UPDATE SET
+                    last_fetched_at = excluded.last_fetched_at,
+                    last_success_at = COALESCE(excluded.last_success_at, source_sync_state.last_success_at),
+                    last_status = excluded.last_status,
+                    etag = COALESCE(excluded.etag, source_sync_state.etag),
+                    last_modified = COALESCE(excluded.last_modified, source_sync_state.last_modified),
+                    content_hash = COALESCE(excluded.content_hash, source_sync_state.content_hash),
+                    consecutive_failures = excluded.consecutive_failures,
+                    backoff_until = excluded.backoff_until,
+                    postings_count = COALESCE(excluded.postings_count, source_sync_state.postings_count),
+                    updated_at = excluded.updated_at
+                """,
+                (
+                    source_key,
+                    now_iso,
+                    last_success_at,
+                    status,
+                    etag,
+                    last_modified,
+                    content_hash,
+                    failures,
+                    backoff_until,
+                    postings_count
+                    if postings_count is not None
+                    else (existing["postings_count"] if existing else 0),
+                    now_iso,
+                ),
+            )
+            row = self._conn.execute(
+                "SELECT * FROM source_sync_state WHERE source_key = ?",
+                (source_key,),
+            ).fetchone()
+        return dict(row) if row is not None else {}
+
+    def seed_curated_ats_registry(
+        self,
+        entries: list[dict[str, Any]],
+        *,
+        enable_seeded: bool = False,
+    ) -> int:
+        """Idempotently seed curated ATS entries without overwriting user `enabled` choices."""
+        now_iso = now_utc().isoformat()
+        inserted = 0
+        with self._lock:
+            self._conn.execute("BEGIN")
+            try:
+                for entry in entries:
+                    cur = self._conn.execute(
+                        """
+                        INSERT OR IGNORE INTO ats_registry(
+                            company_name, company_website, provider, board_token, board_url,
+                            discovery_provenance, enabled, health_status, categories_json,
+                            india_jobs_count, intern_jobs_count, last_verified_at,
+                            created_at, updated_at
+                        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                        """,
+                        (
+                            entry["company_name"],
+                            entry.get("company_website"),
+                            entry["provider"],
+                            entry["board_token"],
+                            entry["board_url"],
+                            entry.get("discovery_provenance", "curated_verified"),
+                            int(enable_seeded),
+                            entry.get("health_status", "ok"),
+                            json.dumps(sorted(set(entry.get("categories") or []))),
+                            int(entry.get("india_jobs_count") or 0),
+                            int(entry.get("intern_jobs_count") or 0),
+                            entry.get("last_verified_at"),
+                            now_iso,
+                            now_iso,
+                        ),
+                    )
+                    inserted += cur.rowcount
+                self._conn.execute("COMMIT")
+            except Exception:
+                self._conn.execute("ROLLBACK")
+                raise
+        return inserted
 
     def save_job(self, key: str, job: JobPosting, *, cached_at: datetime) -> Path:
         with self._lock:

@@ -41,12 +41,14 @@ from career_scout.adapters import (
     ExaAdapter,
     FounditScraplingAdapter,
     FreshersworldAdapter,
+    HasjobAdapter,
     HimalayasAdapter,
     HiristAdapter,
     InstahyreAdapter,
     JobicyAdapter,
     LinkedInViewAdapter,
     NaukriScraplingAdapter,
+    PythonOrgRssAdapter,
     RemoteOKAdapter,
     RemotiveAdapter,
     ScraplingConfig,
@@ -177,11 +179,15 @@ class AppContext:
                 "freshersworld": FreshersworldAdapter(
                     client=self.http_client, retry_policy=retry
                 ),
+                "hasjob": HasjobAdapter(client=self.http_client, retry_policy=retry),
                 "hirist": HiristAdapter(client=self.http_client, retry_policy=retry),
                 "instahyre": InstahyreAdapter(
                     client=self.http_client, retry_policy=retry
                 ),
                 "weworkremotely": WeWorkRemotelyAdapter(
+                    client=self.http_client, retry_policy=retry
+                ),
+                "python_org_rss": PythonOrgRssAdapter(
                     client=self.http_client, retry_policy=retry
                 ),
                 "ats_boards": ATSBoardsAdapter(
@@ -281,10 +287,12 @@ CORE_SOURCES = (
     "remoteok",
     "himalayas",
     "freshersworld",
+    "hasjob",
     "hirist",
     "weworkremotely",
     "ats_boards",
 )
+SKILL_ROUTED_SOURCES = ("python_org_rss",)
 OPTIONAL_SEARCH_SOURCES = ("instahyre", "naukri", "foundit", "bayt", "browser")
 
 
@@ -481,19 +489,71 @@ async def _search_all_portals(
     all_jobs: list[JobPosting] = []
     source_health: list[SourceHealth] = []
 
-    names = CORE_SOURCES
+    from career_scout.incremental import make_query_cache_key
+    from career_scout.source_router import select_sources
+    from career_scout.sqlite_store import get_sqlite_store
+
+    store = get_sqlite_store(app_ctx.cache_root)
+    loc_hint = (
+        str(filters.get("location")).strip()
+        if filters and filters.get("location")
+        else None
+    )
+    remote_hint = bool(filters and filters.get("remote_only"))
+
+    base_names = list(CORE_SOURCES)
     if "adzuna" in adapters and AdzunaAdapter.is_configured():
-        names += ("adzuna",)
+        base_names.append("adzuna")
+    if "python_org_rss" in adapters:
+        base_names.append("python_org_rss")
+
+    sync_states = {
+        n: (store.get_source_sync_state(make_query_cache_key(n, query, filters)) or {})
+        for n in base_names
+    }
+    plan = select_sources(
+        query=query,
+        location=loc_hint,
+        remote_only=remote_hint,
+        available_sources=base_names,
+        adzuna_configured=("adzuna" in adapters and AdzunaAdapter.is_configured()),
+        sync_states=sync_states,
+    )
+
+    if loc_hint is not None or remote_hint:
+        names: tuple[str, ...] = tuple(plan.selected_sources)
+        routing_meta = plan.to_metadata()
+    else:
+        # Preserve legacy CORE_SOURCES fan-out when no location/remote hint is supplied,
+        # while still adding python_org_rss when Python skill intent is detected.
+        legacy_names = list(CORE_SOURCES)
+        if "adzuna" in adapters and AdzunaAdapter.is_configured():
+            legacy_names.append("adzuna")
+        if (
+            "python_org_rss" in plan.selected_sources
+            and "python_org_rss" not in legacy_names
+        ):
+            legacy_names.append("python_org_rss")
+        names = tuple(legacy_names)
+        routing_meta = {
+            "selected_sources": list(names),
+            "skipped_sources": dict(plan.skipped_sources),
+            "fallback_sources": [],
+            "routing_reason": "legacy_unfiltered_core",
+        }
+
     if include_web_search:
         names += ("exa",)
     if include_optional:
         names += OPTIONAL_SEARCH_SOURCES
+    names = tuple(n for n in names if n in adapters)
 
     # Fetch from all portals concurrently with per-portal timeout
     async def fetch_one(
         name: str, adapter: Any
     ) -> tuple[str, list[JobPosting], SourceHealth]:
         start = time.monotonic()
+        sync_key = make_query_cache_key(name, query, filters)
         try:
             jobs = await asyncio.wait_for(
                 adapter.fetch(query, filters),
@@ -506,9 +566,13 @@ async def _search_all_portals(
 
                 if not load_ats_boards():
                     reason = "No ATS boards configured (CAREER_SCOUT_ATS_BOARDS_PATH not set)"
+            status = "ok" if jobs else "empty"
+            store.upsert_source_sync_state(
+                sync_key, status=status, postings_count=len(jobs)
+            )
             health = SourceHealth(
                 source=name,
-                status="ok" if jobs else "empty",
+                status=status,
                 reason=reason,
                 posting_count=len(jobs),
                 elapsed_ms=elapsed_ms,
@@ -516,6 +580,7 @@ async def _search_all_portals(
             return name, jobs, health
         except Exception as e:  # noqa: BLE001  # isolate adapter failure into SourceHealth
             jobs, health = _source_error(name, e, (time.monotonic() - start) * 1000)
+            store.upsert_source_sync_state(sync_key, status=health.status)
             return name, jobs, health
 
     results = await asyncio.gather(*(fetch_one(name, adapters[name]) for name in names))
@@ -573,6 +638,7 @@ async def _search_all_portals(
         jobs=all_jobs,
         source_health=source_health,
         max_age_days=max_age_days,
+        routing=routing_meta,
     )
 
 
@@ -1290,6 +1356,7 @@ async def source_health(
             names += ("adzuna",)
         if _unwrap_field(include_optional):
             names += ("exa", "linkedin", *OPTIONAL_SEARCH_SOURCES)
+        names = tuple(n for n in names if n in adapters)
 
         async def probe(name: str) -> SourceHealth:
             started = time.monotonic()

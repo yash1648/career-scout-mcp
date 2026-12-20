@@ -43,7 +43,7 @@ def test_sqlite_v3_to_v4_migration_and_lifecycle_tracking(tmp_path: Path) -> Non
     _create_v3_db(db_path)
 
     store = SqliteStore(db_path)
-    assert store.schema_version() == SQLITE_SCHEMA_VERSION == 4
+    assert store.schema_version() == SQLITE_SCHEMA_VERSION == 5
     # Existing v3 job & seen_urls preserved
     assert store.load_job("k1") is not None
     assert "https://example.com/j1" in store.load_seen_urls()
@@ -80,9 +80,7 @@ def test_sqlite_v3_to_v4_migration_and_lifecycle_tracking(tmp_path: Path) -> Non
     assert "salary_changed" in change_types
 
     # Confirmed closure & repost detection
-    store.record_job_verification(
-        "k2", status="confirmed_closed", checked_at=t2
-    )
+    store.record_job_verification("k2", status="confirmed_closed", checked_at=t2)
     lc2 = store.get_job_lifecycle("k2")
     assert lc2 is not None and lc2["closed_at"] == t2.isoformat()
 

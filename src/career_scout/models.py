@@ -1072,6 +1072,10 @@ class JobSearchResult(ToolResult):
         validate_default=True,
         description="Postings with no known date, including in compact results.",
     )
+    routing: dict[str, Any] | None = Field(
+        default=None,
+        description="Additive source routing and incremental discovery diagnostics.",
+    )
 
     @field_validator("undated_count")
     @classmethod

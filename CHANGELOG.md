@@ -4,6 +4,15 @@ All notable changes to `career-scout-mcp` are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.4.0] - 2026-12-20
+
+### Added
+- **Source Expansion**: Added `hasjob` (Indian tech startups & internships JSON feed), `python_org_rss` (Python.org Jobs RSS with DTD/XXE-disabled XML parsing), and **Rippling** & **Breezy HR** ATS providers (9 total ATS providers).
+- **SQLite v5 & Curated ATS Registry**: Transactional v4-to-v5 migration adding `source_sync_state`, `categories_json`, `india_jobs_count`, `intern_jobs_count`, `etag`/`last_modified`/`content_hash`, backoff, and automatic suspension separate from manual disablement, plus provenance-validated `curated_ats_registry.json` and `scripts/validate_ats_registry.py`.
+- **Intelligent Source Routing (`source_router.py`)**: Deterministic location-, seniority-, internship-, and skill-aware source prioritization with explainable `routing` metadata on `JobSearchResult`.
+- **Incremental Discovery (`incremental.py`)**: Query-aware cache keys, conditional HTTP (`If-None-Match`/`If-Modified-Since`/304), TTL freshness, per-host rate limits, global request/wall budgets, and fair ATS board rotation.
+- **Direct Career-Page Discovery (`ats_discovery.py`)**: Added Rippling/Breezy URL detection, full schema.org `JobPosting` JSON-LD extraction, and bounded `robots.txt` / `sitemap.xml` discovery with safe XML parsing.
+
 ## [0.3.0] - 2026-12-20
 
 - Added connection-time DNS validation and validated-IP connection pinning (`net_security.py`: `SSRFSafeHTTPTransport` + `SSRFSafeNetworkBackend`) across `verify.py`, `ats_boards.py`, `ats_discovery.py`, and `create_http_client()`, preserving TLS SNI, hostname verification, HTTP `Host`, `trust_env=False`, and hop-by-hop redirect checks (optional browser subprocesses remain outside this transport and require external egress isolation if enabled).
