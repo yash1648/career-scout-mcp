@@ -19,6 +19,7 @@
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue" alt="MIT License"></a>
   <a href="docs/reference/mcp-tools.md"><img src="https://img.shields.io/badge/MCP-33%20tools-0F766E" alt="MCP 33 Tools"></a>
   <a href="docs/operations/privacy-and-security.md"><img src="https://img.shields.io/badge/architecture-local--first-1E293B" alt="Local-First Architecture"></a>
+[![M8ven Verified](https://m8ven.ai/badge/mcp/yash1648-career-scout-mcp-s9m7zf?variant=verified&v=fcaba23b27f5c8b899cbdff26c8e736f)](https://m8ven.ai/mcp/yash1648-career-scout-mcp-s9m7zf?s=readme)
 </p>
 
 <p>
@@ -138,4 +139,3 @@ See [Privacy & Security Guide](docs/operations/privacy-and-security.md) and [SEC
 Contributions are welcome — see [CONTRIBUTING.md](CONTRIBUTING.md), [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md), and [SUPPORT.md](SUPPORT.md).
 
 Licensed under the [MIT License](LICENSE).
-[![M8ven Score](https://m8ven.ai/badge/mcp/yash1648-career-scout-mcp-s9m7zf?v=fcaba23b27f5c8b899cbdff26c8e736f)](https://m8ven.ai/mcp/yash1648-career-scout-mcp-s9m7zf?s=readme)
