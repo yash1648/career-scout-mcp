@@ -138,3 +138,4 @@ See [Privacy & Security Guide](docs/operations/privacy-and-security.md) and [SEC
 Contributions are welcome — see [CONTRIBUTING.md](CONTRIBUTING.md), [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md), and [SUPPORT.md](SUPPORT.md).
 
 Licensed under the [MIT License](LICENSE).
+[![M8ven Score](https://m8ven.ai/badge/mcp/yash1648-career-scout-mcp-s9m7zf?v=fcaba23b27f5c8b899cbdff26c8e736f)](https://m8ven.ai/mcp/yash1648-career-scout-mcp-s9m7zf?s=readme)
