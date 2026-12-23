@@ -1,3 +1,4 @@
+
 <div align="center">
 
 <picture>
@@ -13,13 +14,27 @@
 </p>
 
 <p>
-  <a href="https://github.com/yash1648/career-scout-mcp/releases/tag/v1.0.0"><img src="https://img.shields.io/github/v/release/yash1648/career-scout-mcp?label=release&color=0D9488" alt="GitHub Release v1.0.0"></a>
-  <a href="https://github.com/yash1648/career-scout-mcp/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/yash1648/career-scout-mcp/ci.yml?branch=main&label=CI" alt="CI Status"></a>
-  <a href="pyproject.toml"><img src="https://img.shields.io/badge/python-%3E%3D3.11-3776AB" alt="Python >=3.11"></a>
-  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue" alt="MIT License"></a>
-  <a href="docs/reference/mcp-tools.md"><img src="https://img.shields.io/badge/MCP-33%20tools-0F766E" alt="MCP 33 Tools"></a>
-  <a href="docs/operations/privacy-and-security.md"><img src="https://img.shields.io/badge/architecture-local--first-1E293B" alt="Local-First Architecture"></a>
-[![M8ven Verified](https://m8ven.ai/badge/mcp/yash1648-career-scout-mcp-s9m7zf?variant=verified&v=fcaba23b27f5c8b899cbdff26c8e736f)](https://m8ven.ai/mcp/yash1648-career-scout-mcp-s9m7zf?s=readme)
+  <a href="https://github.com/yash1648/career-scout-mcp/releases/tag/v1.0.0">
+    <img src="https://img.shields.io/github/v/release/yash1648/career-scout-mcp?label=release&amp;color=0D9488" alt="GitHub Release">
+  </a>
+  <a href="https://github.com/yash1648/career-scout-mcp/actions/workflows/ci.yml">
+    <img src="https://img.shields.io/github/actions/workflow/status/yash1648/career-scout-mcp/ci.yml?branch=main&amp;label=CI" alt="CI Status">
+  </a>
+  <a href="pyproject.toml">
+    <img src="https://img.shields.io/badge/python-%3E%3D3.11-3776AB" alt="Python 3.11+">
+  </a>
+  <a href="LICENSE">
+    <img src="https://img.shields.io/badge/license-MIT-blue" alt="MIT License">
+  </a>
+  <a href="docs/reference/mcp-tools.md">
+    <img src="https://img.shields.io/badge/MCP-33%20tools-0F766E" alt="33 MCP Tools">
+  </a>
+  <a href="docs/operations/privacy-and-security.md">
+    <img src="https://img.shields.io/badge/architecture-local--first-1E293B" alt="Local-First Architecture">
+  </a>
+  <a href="https://m8ven.ai/mcp/yash1648-career-scout-mcp-s9m7zf?s=readme">
+    <img src="https://m8ven.ai/badge/mcp/yash1648-career-scout-mcp-s9m7zf?variant=verified&amp;v=fcaba23b27f5c8b899cbdff26c8e736f" alt="M8ven Verified">
+  </a>
 </p>
 
 <p>
@@ -34,6 +49,7 @@
 </div>
 
 ---
+
 
 ## What is `career-scout-mcp`?
 
